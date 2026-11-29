@@ -1418,6 +1418,18 @@ body,
   max-width: 100%;
   overflow-x: clip;
 }
+    #txModalBackdrop {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+#txModalBackdrop .modal-card,
+#txModalBackdrop .modal-content,
+#txModalBackdrop form {
+  max-height: none;
+  overflow: visible;
+}
   </style>
 </head>
 <body>
