@@ -1352,6 +1352,36 @@ input[type="date"]::-webkit-date-and-time-value {
       .muted, .label, .sub, .m-lbl, th { color: #475569 !important; }
       .chart-canvas-wrap { height: 220px !important; }
     }
+    #txFilterBar {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 14px;
+  align-items: end;
+}
+
+@media (min-width: 960px) {
+  #txFilterBar {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+#txFilterBar .tx-filter-field {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+#txFilterBar .tx-filter-field input,
+#txFilterBar .tx-filter-field select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+#txFilterBar .tx-filter-actions {
+  grid-column: 1 / -1;
+}
   </style>
 </head>
 <body>
