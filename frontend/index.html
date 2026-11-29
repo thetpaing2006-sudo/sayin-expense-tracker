@@ -1430,6 +1430,23 @@ body,
   max-height: none;
   overflow: visible;
 }
+    /* iOS မှာ 100vw ကြောင့် ကျယ်ထွက်တာကို 100% နဲ့ ထိန်းခြင်း */
+html,
+body {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
+  -webkit-text-size-adjust: 100%;
+}
+
+/* 100vw သုံးထားမိတဲ့ element တွေကို iOS မှာ 100% ပြန်ညှိခြင်း */
+@supports (-webkit-touch-callout: none) {
+  [style*="100vw"],
+  .w-screen {
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+}
   </style>
 </head>
 <body>
@@ -5709,6 +5726,13 @@ if (txModalBackdropEl) {
         txModalBackdropEl.style.overflowY = 'auto';
       }
     }, 120);
+  });
+}
+    function resetIosTxViewAfterSave() {
+  requestAnimationFrame(() => {
+    window.scrollTo(0, window.scrollY);
+    document.documentElement.scrollLeft = 0;
+    document.body.scrollLeft = 0;
   });
 }
   </script>
