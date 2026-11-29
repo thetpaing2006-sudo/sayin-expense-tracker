@@ -1382,6 +1382,33 @@ input[type="date"]::-webkit-date-and-time-value {
 #txFilterBar .tx-filter-actions {
   grid-column: 1 / -1;
 }
+    html,
+body {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+.tx-table-wrap,
+.table-responsive,
+[class*="table"] {
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+#txFilterBar,
+.tx-summary-bar,
+.tx-summary-card,
+.tx-filter-field {
+  min-width: 0;
+  max-width: 100%;
+}
   </style>
 </head>
 <body>
