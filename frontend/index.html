@@ -446,14 +446,26 @@
       outline: none;
       transition: border-color 0.2s ease, box-shadow 0.2s ease;
     }
-    input[type="month"], input[type="date"], input[type="file"] {
-      display: block;
-      width: 100%;
-      max-width: 100%;
-      min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
+    input[type="month"],
+input[type="date"],
+input[type="file"] {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-inline-size: 0;
+  box-sizing: border-box;
+  -webkit-appearance: none;
+  appearance: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+input[type="month"]::-webkit-date-and-time-value,
+input[type="date"]::-webkit-date-and-time-value {
+  text-align: left;
+  min-width: 0;
+}
     .grid-4 > div, .grid-2 > div, .pool-grid > div { min-width: 0; max-width: 100%; }
     input:focus, select:focus {
       border-color: var(--aqua);
