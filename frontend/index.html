@@ -2,7 +2,7 @@
 <html lang="my" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#071b2e" />
   <link id="pwaManifestLink" rel="manifest" href="data:application/manifest+json,%7B%22name%22%3A%22Sayin%20%E2%80%94%20Budget%20Pool%20Portal%22%2C%22short_name%22%3A%22Sayin%22%2C%22start_url%22%3A%22.%2F%22%2C%22scope%22%3A%22.%2F%22%2C%22display%22%3A%22standalone%22%2C%22orientation%22%3A%22portrait-primary%22%2C%22background_color%22%3A%22%23051221%22%2C%22theme_color%22%3A%22%23071b2e%22%2C%22icons%22%3A%5B%7B%22src%22%3A%22.%2Fsayin-logo-cropped-transparent.png%22%2C%22sizes%22%3A%22512x512%22%2C%22type%22%3A%22image%2Fpng%22%2C%22purpose%22%3A%22any%22%7D%5D%7D" />
   <meta name="mobile-web-app-capable" content="yes" />
@@ -1401,22 +1401,193 @@ input[type="date"]::-webkit-date-and-time-value {
       .container { max-width: 100% !important; overflow-x: clip; }
       #txFilterBar { grid-template-columns: minmax(0, 1fr); }
     }
-    html, body {
-  max-width: 100%;
-  overflow-x: hidden;
-  position: relative;
-}
+  
+    /* Interactive Chart Zoom Inspector Modal */
+    .chart-inspect-card {
+      position: relative;
+      cursor: pointer;
+      transition: transform 0.16s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+    }
+    .chart-inspect-card:hover {
+      border-color: rgba(56, 189, 248, 0.48);
+    }
+    .chart-expand-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.14);
+      border: 1px solid rgba(56, 189, 248, 0.30);
+      color: var(--accent, #38bdf8);
+      cursor: pointer;
+      user-select: none;
+      white-space: nowrap;
+    }
+    .chart-expand-badge:hover {
+      background: rgba(56, 189, 248, 0.24);
+    }
+    #chartInspectorBackdrop {
+      z-index: 1250;
+      padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom)) 12px;
+      align-items: stretch;
+      justify-content: center;
+    }
+    #chartInspectorModal {
+      width: 100%;
+      max-width: 820px;
+      max-height: 100%;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      padding: 16px;
+      border-radius: 20px;
+    }
+    .ci-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border-soft);
+      flex-shrink: 0;
+    }
+    .ci-body {
+      flex: 1 1 auto;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      padding-top: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .ci-canvas-box {
+      position: relative;
+      width: 100%;
+      height: 290px;
+      min-height: 250px;
+      padding: 10px;
+      border-radius: 14px;
+      background: rgba(15, 23, 42, 0.36);
+      border: 1px solid var(--border-soft);
+      flex-shrink: 0;
+    }
+    [data-theme="light"] .ci-canvas-box {
+      background: rgba(241, 245, 249, 0.72);
+    }
+    .ci-list-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+    .ci-data-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding-bottom: 6px;
+    }
+    .ci-data-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 11px 13px;
+      border-radius: 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border-soft);
+      cursor: pointer;
+      transition: transform 0.14s ease, border-color 0.16s ease, background 0.16s ease;
+    }
+    .ci-data-item:hover {
+      border-color: rgba(56, 189, 248, 0.45);
+    }
+    .ci-data-item.active {
+      border-color: #38bdf8;
+      background: rgba(56, 189, 248, 0.16);
+      box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.35);
+    }
+    .ci-item-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      flex: 1;
+    }
+    .ci-swatch {
+      width: 12px;
+      height: 12px;
+      border-radius: 4px;
+      flex-shrink: 0;
+    }
+    .ci-item-title {
+      font-weight: 600;
+      font-size: 14px;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .ci-item-sub {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .ci-item-right {
+      text-align: right;
+      flex-shrink: 0;
+    }
+    .ci-item-val {
+      font-weight: 700;
+      font-size: 14px;
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+    }
+    .ci-item-badge {
+      display: inline-block;
+      margin-top: 3px;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.16);
+      color: var(--muted);
+    }
+    .ci-item-badge.over {
+      background: rgba(244, 63, 94, 0.18);
+      color: #fda4af;
+    }
+    .ci-item-badge.ok {
+      background: rgba(16, 185, 129, 0.18);
+      color: #6ee7b7;
+    }
+    .ci-drill-btn {
+      margin-top: 4px;
+      font-size: 11px;
+      padding: 3px 8px;
+    }
+    @media (max-width: 640px) {
+      #chartInspectorBackdrop {
+        padding: max(8px, env(safe-area-inset-top)) 6px max(8px, env(safe-area-inset-bottom)) 6px;
+      }
+      #chartInspectorModal {
+        padding: 12px;
+        border-radius: 16px;
+      }
+      .ci-canvas-box {
+        height: 250px;
+        min-height: 220px;
+        padding: 8px;
+      }
+    }
 
-* {
-  box-sizing: border-box;
-}
-    #txModal input,
-#txModal select,
-#txModal textarea {
-  font-size: 16px !important;
-  max-width: 100%;
-  box-sizing: border-box;
-}
   </style>
 </head>
 <body>
@@ -1731,7 +1902,7 @@ input[type="date"]::-webkit-date-and-time-value {
               </div>
             </div>
 
-            <div class="card">
+            <div class="card chart-inspect-card" data-inspect-chart="sixMonthTrend">
               <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
                 <div>
                   <h3 style="margin: 0;" id="sixMonthTrendTitle">6-Month Trend</h3>
@@ -1743,6 +1914,7 @@ input[type="date"]::-webkit-date-and-time-value {
                     <option value="tight">Scale: Min-Max Zoom</option>
                     <option value="zero">Scale: From 0</option>
                   </select>
+                  <button type="button" class="chart-expand-badge" data-open-inspect="sixMonthTrend">⤢ Expand</button>
                 </div>
               </div>
               <div class="chart-extremes-bar" id="trendExtremesBar"></div>
@@ -1752,14 +1924,17 @@ input[type="date"]::-webkit-date-and-time-value {
             </div>
 
             <div class="grid-2">
-              <div class="card">
+              <div class="card chart-inspect-card" data-inspect-chart="poolBar">
                 <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
                   <h3 style="margin: 0;" id="poolBarTitle">Pool Budget vs Spent (Bar Chart)</h3>
-                  <select id="poolBarScaleSelect" class="scale-mode-select" title="Pool Chart Y-Axis Scale">
-                    <option value="auto">Scale: Auto Fit</option>
-                    <option value="spent">Scale: Focus Spent</option>
-                    <option value="zero">Scale: From 0</option>
-                  </select>
+                  <div class="inline-form" style="gap:6px;">
+                    <select id="poolBarScaleSelect" class="scale-mode-select" title="Pool Chart Y-Axis Scale">
+                      <option value="auto">Scale: Auto Fit</option>
+                      <option value="spent">Scale: Focus Spent</option>
+                      <option value="zero">Scale: From 0</option>
+                    </select>
+                    <button type="button" class="chart-expand-badge" data-open-inspect="poolBar">⤢ Expand</button>
+                  </div>
                 </div>
                 <div class="chart-extremes-bar" id="poolBarExtremesBar"></div>
                 <div class="chart-canvas-wrap">
@@ -1767,10 +1942,13 @@ input[type="date"]::-webkit-date-and-time-value {
                 </div>
               </div>
 
-              <div class="card">
+              <div class="card chart-inspect-card" data-inspect-chart="poolMixDonut">
                 <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
                   <h3 style="margin: 0;">Budget Pool Allocation Mix</h3>
-                  <span class="muted">Pool Share %</span>
+                  <div class="inline-form" style="gap:6px;">
+                    <span class="muted">Pool Share %</span>
+                    <button type="button" class="chart-expand-badge" data-open-inspect="poolMixDonut">⤢ Expand</button>
+                  </div>
                 </div>
                 <div class="chart-extremes-bar" id="poolMixExtremesBar"></div>
                 <div class="chart-canvas-wrap">
@@ -1780,10 +1958,13 @@ input[type="date"]::-webkit-date-and-time-value {
             </div>
 
             <div class="grid-2">
-              <div class="card">
+              <div class="card chart-inspect-card" data-inspect-chart="categoryDonut">
                 <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
                   <h3 style="margin: 0;" id="catDonutTitle">Expense Mix by Category</h3>
-                  <span class="muted">Category Share %</span>
+                  <div class="inline-form" style="gap:6px;">
+                    <span class="muted">Category Share %</span>
+                    <button type="button" class="chart-expand-badge" data-open-inspect="categoryDonut">⤢ Expand</button>
+                  </div>
                 </div>
                 <div class="chart-extremes-bar" id="catDonutExtremesBar"></div>
                 <div class="chart-canvas-wrap">
@@ -1791,10 +1972,13 @@ input[type="date"]::-webkit-date-and-time-value {
                 </div>
               </div>
 
-              <div class="card">
+              <div class="card chart-inspect-card" data-inspect-chart="cashflowBar">
                 <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
                   <h3 style="margin: 0;" id="cashflowTitle">Cashflow & Saving Overview</h3>
-                  <span class="muted" id="cashflowPeriodTag">Selected Period</span>
+                  <div class="inline-form" style="gap:6px;">
+                    <span class="muted" id="cashflowPeriodTag">Selected Period</span>
+                    <button type="button" class="chart-expand-badge" data-open-inspect="cashflowBar">⤢ Expand</button>
+                  </div>
                 </div>
                 <div class="chart-extremes-bar" id="cashflowExtremesBar"></div>
                 <div class="chart-canvas-wrap" style="height: 190px;">
@@ -2397,6 +2581,28 @@ input[type="date"]::-webkit-date-and-time-value {
     </main>
   </div>
 
+  <div id="chartInspectorBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="ciModalTitle">
+    <div id="chartInspectorModal" class="card">
+      <div class="ci-header">
+        <div style="min-width:0;">
+          <h3 id="ciModalTitle" style="margin:0; font-size:16px;">Chart Inspector</h3>
+          <div id="ciModalSubtitle" class="muted" style="font-size:12px; margin-top:2px;">Tap any bar/slice or list row to highlight & inspect</div>
+        </div>
+        <button type="button" class="small danger" id="ciCloseBtn" style="flex-shrink:0;">Close ✕</button>
+      </div>
+      <div class="ci-body">
+        <div class="ci-canvas-box">
+          <canvas id="ciModalCanvas"></canvas>
+        </div>
+        <div class="ci-list-header">
+          <span id="ciListTitle">Interactive Data Breakdown</span>
+          <span id="ciListTotal" style="color:var(--text);"></span>
+        </div>
+        <div id="ciDataList" class="ci-data-list"></div>
+      </div>
+    </div>
+  </div>
+
   <div id="toast"></div>
 
   <script>
@@ -2445,6 +2651,15 @@ input[type="date"]::-webkit-date-and-time-value {
     const selectedTxIds = new Set();
 
     const charts = {
+      sixMonthTrend: null,
+      poolBar: null,
+      poolMixDonut: null,
+      categoryDonut: null,
+      cashflowBar: null,
+      inspector: null
+    };
+
+    const chartInspectStore = {
       sixMonthTrend: null,
       poolBar: null,
       poolMixDonut: null,
@@ -4233,6 +4448,60 @@ input[type="date"]::-webkit-date-and-time-value {
             }
           }
         });
+
+        chartInspectStore.sixMonthTrend = {
+          key: 'sixMonthTrend',
+          title: trendSeries.title || 'Trend Overview',
+          subtitle: `${trendSeries.rangeText} (${cur})`,
+          chartType: 'bar',
+          yBounds,
+          cur,
+          labels: trendData.map((d) => d.label),
+          datasets: [
+            {
+              type: 'line',
+              label: `Income (${cur})`,
+              data: trendData.map((d) => Number(d.income || 0)),
+              borderColor: isLight ? '#0284c7' : '#22d3ee',
+              backgroundColor: 'rgba(34, 211, 238, 0.22)',
+              borderWidth: 2.5,
+              tension: 0.38,
+              fill: true,
+              pointRadius: 5,
+              pointHoverRadius: 7
+            },
+            {
+              type: 'bar',
+              label: `Expense (${cur})`,
+              data: trendData.map((d) => Number(d.expense || 0)),
+              backgroundColor: 'rgba(244, 63, 94, 0.72)',
+              borderColor: 'rgba(253, 164, 175, 0.9)',
+              borderWidth: 1,
+              borderRadius: 8
+            },
+            {
+              type: 'bar',
+              label: `Saving (${cur})`,
+              data: trendData.map((d) => Number(d.saving || 0)),
+              backgroundColor: 'rgba(16, 185, 129, 0.72)',
+              borderColor: 'rgba(110, 231, 183, 0.9)',
+              borderWidth: 1,
+              borderRadius: 8
+            }
+          ],
+          highlightDatasetIndex: 1,
+          totalLabel: `Total Expense: ${fmtNum(trendData.reduce((s, d) => s + Number(d.expense || 0), 0))} ${cur}`,
+          items: trendData.map((d, idx) => ({
+            index: idx,
+            color: '#f43f5e',
+            title: d.label,
+            subtitle: `Income: ${fmtNum(d.income || 0)} · Saving: ${fmtNum(d.saving || 0)} ${cur}`,
+            valueText: `${fmtNum(d.expense || 0)} ${cur}`,
+            badgeText: Number(d.income || 0) > 0 ? `Net: ${fmtNum(Number(d.income || 0) - Number(d.expense || 0))}` : 'Expense',
+            badgeTone: (Number(d.income || 0) - Number(d.expense || 0)) < 0 ? 'over' : 'ok',
+            onDrilldown: () => openTrendItem(d, 'Expense')
+          }))
+        };
       }
 
       // 2. Pool Budget vs Spent (Interactive Max/Min Spent + Dynamic Scale)
@@ -4330,6 +4599,52 @@ input[type="date"]::-webkit-date-and-time-value {
             }
           }
         });
+
+        const totalPoolBudget = indexedPools.reduce((s, p) => s + p.budgetVal, 0);
+        const totalPoolSpent = indexedPools.reduce((s, p) => s + p.spentVal, 0);
+        chartInspectStore.poolBar = {
+          key: 'poolBar',
+          title: $('poolBarTitle')?.textContent || 'Pool Budget vs Spent',
+          subtitle: `Budget: ${fmtNum(totalPoolBudget)} ${cur} · Spent: ${fmtNum(totalPoolSpent)} ${cur}`,
+          chartType: 'bar',
+          yBounds: poolYBounds,
+          cur,
+          labels: indexedPools.map((p) => p.shortName),
+          datasets: [
+            {
+              label: mode === 'yearly' ? `Yearly Budget (${cur})` : `Budget (${cur})`,
+              data: indexedPools.map((p) => p.budgetVal),
+              backgroundColor: 'rgba(34, 211, 238, 0.72)',
+              borderColor: 'rgba(103, 232, 249, 0.95)',
+              borderWidth: 1,
+              borderRadius: 8
+            },
+            {
+              label: `Spent · ${periodShortLabel} (${cur})`,
+              data: indexedPools.map((p) => p.spentVal),
+              backgroundColor: 'rgba(244, 63, 94, 0.74)',
+              borderColor: 'rgba(253, 164, 175, 0.95)',
+              borderWidth: 1,
+              borderRadius: 8
+            }
+          ],
+          highlightDatasetIndex: 1,
+          totalLabel: `Spent ${fmtNum(totalPoolSpent)} / ${fmtNum(totalPoolBudget)} ${cur}`,
+          items: indexedPools.map((p, idx) => {
+            const rem = Number(p.remaining_balance ?? (p.budgetVal - p.spentVal));
+            const pct = p.budgetVal > 0 ? Math.round((p.spentVal / p.budgetVal) * 100) : 0;
+            return {
+              index: idx,
+              color: p.color_tag || '#22d3ee',
+              title: p.pool_name,
+              subtitle: `Budget: ${fmtNum(p.budgetVal)} · Rem: ${fmtNum(rem)} ${cur}`,
+              valueText: `${fmtNum(p.spentVal)} ${cur}`,
+              badgeText: `${pct}% used`,
+              badgeTone: rem < 0 ? 'over' : 'ok',
+              onDrilldown: () => showDashboardDrilldown({ title: `${p.pool_name} (${periodShortLabel}) · Expense Transactions`, entryType: 'Expense', poolId: p.id, poolName: p.pool_name })
+            };
+          })
+        };
       }
 
       // 3. Budget Pool Allocation / Spend Mix Donut (Interactive Max/Min Slice)
@@ -4403,6 +4718,40 @@ input[type="date"]::-webkit-date-and-time-value {
             plugins: { legend: { position: legendPos, labels: { color: textCol, boxWidth: 10, usePointStyle: true, pointStyle: 'rectRounded', font: { size: 11 } } } }
           }
         });
+
+        const mixColors = activePools.map((p, idx) => p.color_tag || ['#22d3ee', '#10b981', '#f43f5e', '#a855f7', '#f59e0b', '#38bdf8', '#14b8a6'][idx % 7]);
+        const mixTotal = indexedMix.reduce((s, p) => s + p.metricVal, 0);
+        chartInspectStore.poolMixDonut = {
+          key: 'poolMixDonut',
+          title: 'Budget Pool Allocation Mix',
+          subtitle: `${hasSubSpend ? 'Spent Share' : 'Allocation Share'} (${periodShortLabel})`,
+          chartType: 'doughnut',
+          cur,
+          labels: activePools.map((p) => p.pool_name),
+          datasets: [{
+            data: indexedMix.map((p) => p.metricVal),
+            backgroundColor: mixColors,
+            borderColor: isLight ? '#ffffff' : '#0f172a',
+            borderWidth: 2,
+            hoverOffset: 12
+          }],
+          highlightDatasetIndex: 0,
+          totalLabel: `Total: ${fmtNum(mixTotal)} ${cur}`,
+          items: indexedMix.map((p, idx) => {
+            const sharePct = mixTotal > 0 ? ((p.metricVal / mixTotal) * 100).toFixed(1) : '0.0';
+            const rem = Number(p.remaining_balance || 0);
+            return {
+              index: idx,
+              color: mixColors[idx],
+              title: p.pool_name,
+              subtitle: `Bal: ${fmtNum(rem)} · Spent: ${fmtNum(p.spent_amount || 0)} ${cur}`,
+              valueText: `${fmtNum(p.metricVal)} ${cur}`,
+              badgeText: `${sharePct}% share`,
+              badgeTone: rem < 0 ? 'over' : 'ok',
+              onDrilldown: () => showDashboardDrilldown({ title: `${p.pool_name} (${periodShortLabel}) · Expense Transactions`, entryType: 'Expense', poolId: p.id, poolName: p.pool_name })
+            };
+          })
+        };
       }
 
       // 4. Category Donut (Interactive Max/Min Category)
@@ -4462,6 +4811,44 @@ input[type="date"]::-webkit-date-and-time-value {
             plugins: { legend: { position: legendPos, labels: { color: textCol, boxWidth: 10, usePointStyle: true, pointStyle: 'rectRounded', font: { size: 11 } } } }
           }
         });
+
+        const allExpCats = (cats || [])
+          .filter((c) => c.entry_type === 'Expense' && Number(c.total_mmk || 0) > 0)
+          .sort((a, b) => Number(b.total_mmk || 0) - Number(a.total_mmk || 0));
+        const catTotalAll = allExpCats.reduce((s, c) => s + Number(c.total_mmk || 0), 0);
+        const catSliceColors = allExpCats.map((_, idx) => ['#22d3ee', '#10b981', '#f43f5e', '#a855f7', '#f59e0b', '#38bdf8', '#14b8a6', '#fb7185', '#34d399', '#818cf8'][idx % 10]);
+        chartInspectStore.categoryDonut = {
+          key: 'categoryDonut',
+          title: $('catDonutTitle')?.textContent || `Expense Mix by Category (${periodShortLabel})`,
+          subtitle: `All ${allExpCats.length} Expense Categories · ${fmtNum(catTotalAll)} ${cur}`,
+          chartType: 'doughnut',
+          cur,
+          labels: allExpCats.map((c) => c.category),
+          datasets: [{
+            data: allExpCats.map((c) => Number(c.total_mmk || 0)),
+            backgroundColor: catSliceColors,
+            borderColor: isLight ? '#ffffff' : '#0f172a',
+            borderWidth: 2,
+            hoverOffset: 12
+          }],
+          highlightDatasetIndex: 0,
+          totalLabel: `Total: ${fmtNum(catTotalAll)} ${cur}`,
+          items: allExpCats.map((c, idx) => {
+            const val = Number(c.total_mmk || 0);
+            const pct = catTotalAll > 0 ? ((val / catTotalAll) * 100).toFixed(1) : '0.0';
+            const txCount = Number(c.tx_count || 0);
+            return {
+              index: idx,
+              color: catSliceColors[idx],
+              title: c.category,
+              subtitle: txCount > 0 ? `${txCount} transaction${txCount > 1 ? 's' : ''}` : `Rank #${idx + 1}`,
+              valueText: `${fmtNum(val)} ${cur}`,
+              badgeText: `${pct}%`,
+              badgeTone: 'ok',
+              onDrilldown: () => showDashboardDrilldown({ title: `Category: ${c.category} (${periodShortLabel}) · Expense Transactions`, entryType: 'Expense', category: c.category })
+            };
+          })
+        };
       }
 
       // 5. Cashflow & Saving Bar (Interactive Max/Min Flow + Dynamic Headroom)
@@ -4541,6 +4928,42 @@ input[type="date"]::-webkit-date-and-time-value {
             }
           }
         });
+
+        const cfColors = ['#10b981', '#f43f5e', '#a855f7'];
+        const netFlow = flowItems[0].val - flowItems[1].val;
+        chartInspectStore.cashflowBar = {
+          key: 'cashflowBar',
+          title: $('cashflowTitle')?.textContent || `Cashflow & Saving Overview (${periodShortLabel})`,
+          subtitle: `Net Cashflow: ${netFlow >= 0 ? '+' : ''}${fmtNum(netFlow)} ${cur}`,
+          chartType: 'bar',
+          yBounds: cfYBounds,
+          cur,
+          labels: flowItems.map((f) => f.label),
+          datasets: [{
+            label: `Amount (${cur})`,
+            data: flowItems.map((f) => f.val),
+            backgroundColor: ['rgba(16, 185, 129, 0.78)', 'rgba(244, 63, 94, 0.78)', 'rgba(168, 85, 247, 0.78)'],
+            borderColor: ['#6ee7b7', '#fda4af', '#d8b4fe'],
+            borderWidth: 1,
+            borderRadius: 10
+          }],
+          highlightDatasetIndex: 0,
+          totalLabel: `Net: ${fmtNum(netFlow)} ${cur}`,
+          items: flowItems.map((f, idx) => {
+            const incBase = flowItems[0].val;
+            const ratioTxt = (idx > 0 && incBase > 0) ? `${((f.val / incBase) * 100).toFixed(1)}% of Income` : 'Period Total';
+            return {
+              index: idx,
+              color: cfColors[idx],
+              title: f.label,
+              subtitle: ratioTxt,
+              valueText: `${fmtNum(f.val)} ${cur}`,
+              badgeText: f.label,
+              badgeTone: idx === 1 ? 'over' : 'ok',
+              onDrilldown: () => showDashboardDrilldown({ title: `${f.label} Transactions (${periodShortLabel})`, entryType: f.label })
+            };
+          })
+        };
       }
     }
 
@@ -5595,8 +6018,6 @@ input[type="date"]::-webkit-date-and-time-value {
           }
           toast('Transaction saved', 'success');
         }
-        window.scrollTo(0, window.scrollY);
-        document.documentElement.scrollLeft = 0;
         if (txDateVal) state.anchorDate = txDateVal;
         if (txMonth && txMonth !== state.month) { state.month = txMonth; if ($('monthFilter')) $('monthFilter').value = state.month; }
         closeTxModal(false); await loadWorkspaceDetails();
@@ -5708,6 +6129,180 @@ input[type="date"]::-webkit-date-and-time-value {
         }, 120);
       });
     }
+
+    // Interactive Full-Screen Chart Inspector (Zoom + Synchronized Data List)
+    let activeInspectKey = null;
+    let activeInspectIndex = -1;
+
+    function highlightInspectorItem(idx, scrollList = false) {
+      activeInspectIndex = idx;
+      const listEl = $('ciDataList');
+      if (listEl) {
+        listEl.querySelectorAll('.ci-data-item').forEach((row) => {
+          const isMatch = Number(row.dataset.idx) === idx;
+          row.classList.toggle('active', isMatch);
+          if (isMatch && scrollList) {
+            row.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          }
+        });
+      }
+
+      const chart = charts.inspector;
+      const spec = activeInspectKey ? chartInspectStore[activeInspectKey] : null;
+      if (!chart || !spec || idx < 0) return;
+
+      const dsIdx = spec.highlightDatasetIndex ?? 0;
+      const activeEls = [{ datasetIndex: dsIdx, index: idx }];
+      try {
+        chart.setActiveElements(activeEls);
+        if (chart.tooltip && typeof chart.tooltip.setActiveElements === 'function') {
+          chart.tooltip.setActiveElements(activeEls, { x: 0, y: 0 });
+        }
+        chart.update('none');
+      } catch (_) {}
+    }
+
+    function openChartInspector(chartKey) {
+      const spec = chartInspectStore[chartKey];
+      const backdrop = $('chartInspectorBackdrop');
+      if (!spec || !backdrop) return;
+
+      activeInspectKey = chartKey;
+      activeInspectIndex = -1;
+
+      if ($('ciModalTitle')) $('ciModalTitle').textContent = spec.title || 'Chart Inspector';
+      if ($('ciModalSubtitle')) $('ciModalSubtitle').textContent = spec.subtitle || '';
+      if ($('ciListTotal')) $('ciListTotal').textContent = spec.totalLabel || '';
+
+      const listEl = $('ciDataList');
+      if (listEl) {
+        if (!spec.items || !spec.items.length) {
+          listEl.innerHTML = '<div class="muted" style="padding:12px; text-align:center;">No records available for this period.</div>';
+        } else {
+          listEl.innerHTML = spec.items.map((item) => `
+            <div class="ci-data-item" data-idx="${item.index}">
+              <div class="ci-item-left">
+                <span class="ci-swatch" style="background:${escapeHtml(item.color || '#38bdf8')};"></span>
+                <div style="min-width:0;">
+                  <div class="ci-item-title">${escapeHtml(item.title)}</div>
+                  <div class="ci-item-sub">${escapeHtml(item.subtitle || '')}</div>
+                </div>
+              </div>
+              <div class="ci-item-right">
+                <div class="ci-item-val">${escapeHtml(item.valueText || '')}</div>
+                <div style="display:flex; align-items:center; justify-content:flex-end; gap:6px; margin-top:3px;">
+                  ${item.badgeText ? `<span class="ci-item-badge ${item.badgeTone === 'over' ? 'over' : 'ok'}">${escapeHtml(item.badgeText)}</span>` : ''}
+                  ${typeof item.onDrilldown === 'function' ? `<button type="button" class="small ci-drill-btn" data-drill-idx="${item.index}">Txns ↗</button>` : ''}
+                </div>
+              </div>
+            </div>
+          `).join('');
+
+          listEl.querySelectorAll('.ci-data-item').forEach((row) => {
+            row.addEventListener('click', (e) => {
+              const drillBtn = e.target.closest('[data-drill-idx]');
+              const idx = Number(row.dataset.idx);
+              if (drillBtn) {
+                e.stopPropagation();
+                const targetItem = spec.items.find((it) => it.index === idx);
+                closeChartInspector();
+                if (targetItem && typeof targetItem.onDrilldown === 'function') {
+                  targetItem.onDrilldown();
+                }
+                return;
+              }
+              highlightInspectorItem(idx, false);
+            });
+          });
+        }
+      }
+
+      backdrop.classList.remove('hidden');
+      document.body.style.overflow = 'hidden';
+
+      if (charts.inspector) {
+        try { charts.inspector.destroy(); } catch (_) {}
+        charts.inspector = null;
+      }
+
+      const ctx = $('ciModalCanvas')?.getContext('2d');
+      if (ctx) {
+        const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+        const textCol = isLight ? '#0f172a' : '#f1f5f9';
+        const gridCol = isLight ? 'rgba(15, 23, 42, 0.08)' : 'rgba(148, 163, 184, 0.14)';
+        const isDonut = spec.chartType === 'doughnut';
+
+        charts.inspector = new Chart(ctx, {
+          type: spec.chartType,
+          data: {
+            labels: spec.labels || [],
+            datasets: (spec.datasets || []).map((ds) => ({ ...ds }))
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            cutout: isDonut ? '58%' : undefined,
+            onClick: (_evt, elements) => {
+              if (!elements || !elements.length) return;
+              highlightInspectorItem(elements[0].index, true);
+            },
+            plugins: {
+              legend: {
+                display: !isDonut,
+                position: 'top',
+                labels: { color: textCol, boxWidth: 10, usePointStyle: true, pointStyle: 'rectRounded', font: { size: 11 } }
+              },
+              tooltip: {
+                enabled: true
+              }
+            },
+            scales: isDonut ? {} : {
+              x: { ticks: { color: textCol, font: { size: 11 } }, grid: { display: false } },
+              y: {
+                ticks: { color: textCol, font: { size: 11 } },
+                grid: { color: gridCol },
+                suggestedMin: spec.yBounds?.suggestedMin,
+                suggestedMax: spec.yBounds?.suggestedMax
+              }
+            }
+          }
+        });
+      }
+    }
+
+    function closeChartInspector() {
+      const backdrop = $('chartInspectorBackdrop');
+      if (backdrop) backdrop.classList.add('hidden');
+      document.body.style.overflow = '';
+      if (charts.inspector) {
+        try { charts.inspector.destroy(); } catch (_) {}
+        charts.inspector = null;
+      }
+      activeInspectKey = null;
+      activeInspectIndex = -1;
+    }
+
+    $('ciCloseBtn')?.addEventListener('click', closeChartInspector);
+    $('chartInspectorBackdrop')?.addEventListener('click', (e) => {
+      if (e.target === $('chartInspectorBackdrop')) closeChartInspector();
+    });
+
+    document.querySelectorAll('[data-open-inspect]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const key = btn.getAttribute('data-open-inspect');
+        if (key) openChartInspector(key);
+      });
+    });
+
+    document.querySelectorAll('.chart-inspect-card').forEach((card) => {
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('select, button, input, a, .extreme-chip')) return;
+        const key = card.getAttribute('data-inspect-chart');
+        if (key) openChartInspector(key);
+      });
+    });
+
   </script>
 </body>
 </html>
