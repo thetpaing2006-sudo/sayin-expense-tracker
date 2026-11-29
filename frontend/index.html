@@ -5701,6 +5701,16 @@ body,
       }
       setAuthUi(false);
     })();
+    const txModalBackdropEl = document.getElementById('txModalBackdrop');
+if (txModalBackdropEl) {
+  txModalBackdropEl.addEventListener('focusout', () => {
+    setTimeout(() => {
+      if (!txModalBackdropEl.classList.contains('hidden')) {
+        txModalBackdropEl.style.overflowY = 'auto';
+      }
+    }, 120);
+  });
+}
   </script>
 </body>
 </html>
