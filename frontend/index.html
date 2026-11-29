@@ -2343,12 +2343,16 @@ input[type="date"]::-webkit-date-and-time-value {
 
             <div class="card">
               <h2>Categories</h2>
+              <p class="muted" style="margin: -4px 0 12px;">Category တစ်ခုချင်းစီကို Default Budget Pool တစ်ခုနှင့် ကြိုတင်ချိတ်ဆက် (Bind) ထားနိုင်ပါသည်။ စာရင်းသွင်းသည့်အခါ Pool ကို Auto ရွေးပေးပါမည်။</p>
               <form id="addCategoryForm" class="inline-form" style="margin-bottom: 14px;">
                 <input type="text" id="newCatName" required placeholder="New category name" />
-                <select id="newCatType" style="max-width: 170px;">
+                <select id="newCatType" style="max-width: 155px;">
                   <option value="Expense">Expense</option>
                   <option value="Income">Income</option>
                   <option value="Saving">Saving</option>
+                </select>
+                <select id="newCatPool" style="max-width: 220px;" title="Default Budget Pool">
+                  <option value="">No Default Pool (Optional)</option>
                 </select>
                 <button type="submit" class="primary">Add Category</button>
               </form>
@@ -2578,6 +2582,44 @@ input[type="date"]::-webkit-date-and-time-value {
           </form>
         </div>
       </div>
+
+      <!-- Modal for Editing Category & Default Pool Binding -->
+      <div id="catModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="catModalTitle">
+        <div class="modal-dialog" style="max-width: 480px;">
+          <div class="modal-header">
+            <div>
+              <h2 id="catModalTitle" style="margin: 0;">Edit Category & Pool Binding</h2>
+              <div class="muted">Category အမည်၊ အမျိုးအစားနှင့် ချိတ်ဆက်မည့် Default Pool ကို ပြင်ဆင်ပါ</div>
+            </div>
+            <button type="button" class="small" id="closeCatModalBtn">✕ Close</button>
+          </div>
+          <form id="editCategoryForm">
+            <input type="hidden" id="editCatId" value="" />
+            <div style="margin-bottom: 12px;">
+              <label for="editCatNameInput">Category Name</label>
+              <input type="text" id="editCatNameInput" required placeholder="Category name" />
+            </div>
+            <div style="margin-bottom: 12px;">
+              <label for="editCatTypeInput">Entry Type</label>
+              <select id="editCatTypeInput" required>
+                <option value="Expense">Expense</option>
+                <option value="Income">Income</option>
+                <option value="Saving">Saving</option>
+              </select>
+            </div>
+            <div style="margin-bottom: 16px;">
+              <label for="editCatPoolInput">Default Budget Pool (Auto-select on Transaction)</label>
+              <select id="editCatPoolInput">
+                <option value="">No Default Pool (General)</option>
+              </select>
+            </div>
+            <div class="inline-form" style="justify-content: flex-end;">
+              <button type="button" id="cancelCatModalBtn">Cancel</button>
+              <button type="submit" class="primary" id="saveCatModalBtn">Save Changes</button>
+            </div>
+          </form>
+        </div>
+      </div>
     </main>
   </div>
 
@@ -2615,8 +2657,69 @@ input[type="date"]::-webkit-date-and-time-value {
       theme: 'sayin_theme',
       period: 'sayin_dashboard_period',
       sound: 'sayin_sound_enabled',
-      poolLedger: 'sayin_pool_ledger_v1'
+      poolLedger: 'sayin_pool_ledger_v1',
+      catPoolMap: 'sayin_cat_pool_map_v1'
     };
+
+    function readCatPoolMap() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEYS.catPoolMap);
+        const parsed = raw ? JSON.parse(raw) : {};
+        return parsed && typeof parsed === 'object' ? parsed : {};
+      } catch {
+        return {};
+      }
+    }
+
+    function saveCatPoolBinding(wsId, catId, catName, poolId) {
+      const map = readCatPoolMap();
+      const wsKey = String(wsId || '');
+      if (!map[wsKey]) map[wsKey] = { byId: {}, byName: {} };
+      if (!map[wsKey].byId) map[wsKey].byId = {};
+      if (!map[wsKey].byName) map[wsKey].byName = {};
+      const normPool = (poolId !== null && poolId !== undefined && String(poolId).trim() !== '' && Number(poolId) > 0)
+        ? Number(poolId)
+        : null;
+      if (catId !== null && catId !== undefined && String(catId).trim() !== '') {
+        if (normPool) map[wsKey].byId[String(catId)] = normPool;
+        else delete map[wsKey].byId[String(catId)];
+      }
+      const nKey = String(catName || '').trim().toLowerCase();
+      if (nKey) {
+        if (normPool) map[wsKey].byName[nKey] = normPool;
+        else delete map[wsKey].byName[nKey];
+      }
+      try { localStorage.setItem(STORAGE_KEYS.catPoolMap, JSON.stringify(map)); } catch {}
+    }
+
+    function getBoundPoolIdForCategory(catObj) {
+      if (!catObj) return null;
+      if (catObj.default_pool_id !== null && catObj.default_pool_id !== undefined && String(catObj.default_pool_id).trim() !== '' && Number(catObj.default_pool_id) > 0) {
+        return Number(catObj.default_pool_id);
+      }
+      const map = readCatPoolMap();
+      const wsEntry = map[String(state.wsId || '')];
+      if (!wsEntry) return null;
+      if (catObj.id !== undefined && catObj.id !== null && wsEntry.byId && wsEntry.byId[String(catObj.id)]) {
+        return Number(wsEntry.byId[String(catObj.id)]);
+      }
+      const nKey = String(catObj.name || '').trim().toLowerCase();
+      if (nKey && wsEntry.byName && wsEntry.byName[nKey]) {
+        return Number(wsEntry.byName[nKey]);
+      }
+      return null;
+    }
+
+    function findCategoryByNameAndType(catName, entryType = '') {
+      const target = String(catName || '').trim().toLowerCase();
+      if (!target) return null;
+      const list = state.categories || [];
+      if (entryType) {
+        const exact = list.find((c) => String(c.name || '').trim().toLowerCase() === target && c.entry_type === entryType);
+        if (exact) return exact;
+      }
+      return list.find((c) => String(c.name || '').trim().toLowerCase() === target) || null;
+    }
 
     const VALID_PERIOD_MODES = ['day', 'week', 'monthly', 'yearly'];
     const savedPeriodMode = localStorage.getItem(STORAGE_KEYS.period);
@@ -3186,8 +3289,8 @@ input[type="date"]::-webkit-date-and-time-value {
         $('txFormTitle').textContent = 'Add New Transaction';
         $('txDate').value = new Date().toISOString().slice(0, 10);
         $('txType').value = 'Expense';
-        updateCategoryDropdown();
         $('txPool').value = '';
+        updateCategoryDropdown(true);
         updatePoolBalanceHint();
         $('txAmount').value = '';
         $('txNotes').value = '';
@@ -3371,12 +3474,16 @@ input[type="date"]::-webkit-date-and-time-value {
       const payments = Array.isArray(s.payment_methods) && s.payment_methods.length ? s.payment_methods : ['Cash'];
       $('txPayment').innerHTML = payments.map((p) => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
       const pools = getNormalizedPoolsForMonth();
+      const plainPoolOpts = '<option value="">No Default Pool (General)</option>' + pools.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.pool_name)}</option>`).join('');
+      if ($('newCatPool')) $('newCatPool').innerHTML = '<option value="">No Default Pool (Optional)</option>' + pools.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.pool_name)}</option>`).join('');
+      if ($('editCatPoolInput')) $('editCatPoolInput').innerHTML = plainPoolOpts;
+
       $('txPool').innerHTML = '<option value="">No Specific Pool (General)</option>' + pools.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.pool_name)} (Bal: ${fmtNum(p.remaining_balance)})</option>`).join('');
       const poolOpts = pools.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.pool_name)} (Rem: ${fmtNum(p.remaining_balance)})</option>`).join('');
       if ($('transferFromPool')) $('transferFromPool').innerHTML = poolOpts;
       if ($('transferToPool')) { $('transferToPool').innerHTML = poolOpts; if (pools.length > 1) $('transferToPool').selectedIndex = 1; }
       updatePoolBalanceHint();
-      updateCategoryDropdown();
+      updateCategoryDropdown(true);
     }
 
     function updatePoolBalanceHint() {
@@ -3390,11 +3497,33 @@ input[type="date"]::-webkit-date-and-time-value {
       hintEl.innerHTML = `Available: <strong>${fmtNum(pool.remaining_balance)} ${escapeHtml(cur)}</strong> <span class="muted">(${fmtNum(pool.spent_amount)} / ${fmtNum(pool.available_budget)} ${escapeHtml(cur)})</span>`;
     }
 
-    function updateCategoryDropdown() {
+    function applyDefaultPoolForSelectedCategory() {
+      const typeVal = $('txType')?.value || 'Expense';
+      const catName = $('txCategory')?.value || '';
+      const poolSel = $('txPool');
+      if (!poolSel) return;
+      const catObj = findCategoryByNameAndType(catName, typeVal);
+      const boundPoolId = getBoundPoolIdForCategory(catObj);
+      if (boundPoolId && [...poolSel.options].some((o) => String(o.value) === String(boundPoolId))) {
+        poolSel.value = String(boundPoolId);
+      } else {
+        poolSel.value = '';
+      }
+      updatePoolBalanceHint();
+    }
+
+    function updateCategoryDropdown(autoSelectPool = true) {
       const typeVal = $('txType').value;
       const filtered = state.categories.filter((c) => c.entry_type === typeVal);
       const list = filtered.length ? filtered : state.categories;
-      $('txCategory').innerHTML = list.map((c) => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)}</option>`).join('');
+      const poolNameById = new Map((state.pools || []).map((p) => [Number(p.id), p.pool_name]));
+      $('txCategory').innerHTML = list.map((c) => {
+        const bId = getBoundPoolIdForCategory(c);
+        const bName = bId ? poolNameById.get(Number(bId)) : '';
+        const label = bName ? `${c.name} [${bName}]` : c.name;
+        return `<option value="${escapeHtml(c.name)}">${escapeHtml(label)}</option>`;
+      }).join('');
+      if (autoSelectPool) applyDefaultPoolForSelectedCategory();
     }
 
     function renderSettingsForm(membersList) {
@@ -3409,48 +3538,88 @@ input[type="date"]::-webkit-date-and-time-value {
     }
 
     function renderCategories() {
+      const poolById = new Map((state.pools || []).map((p) => [Number(p.id), p]));
       $('categoryChips').innerHTML = state.categories.length
         ? state.categories.map((c) => {
             const safeId = Number(c.id);
             const safeName = escapeHtml(c.name);
             const safeType = escapeHtml(c.entry_type);
+            const boundPoolId = getBoundPoolIdForCategory(c);
+            const boundPool = boundPoolId ? poolById.get(Number(boundPoolId)) : null;
+            const poolTagHtml = boundPool
+              ? `<span style="display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border-radius:999px;font-size:10.5px;background:rgba(34,211,238,0.16);border:1px solid rgba(34,211,238,0.38);color:var(--aqua);">💧 ${escapeHtml(boundPool.pool_name)}</span>`
+              : '';
             const encodedName = encodeURIComponent(c.name);
             const encodedType = encodeURIComponent(c.entry_type);
             return `
-              <span class="pill ${safeType}" style="display:inline-flex;align-items:center;gap:6px;">
+              <span class="pill ${safeType}" style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px;">
                 <span>${safeName} · ${safeType}</span>
-                <button type="button" title="Edit category"
-                  onclick="editCategory(${safeId}, '${encodedName}', '${encodedType}')"
-                  style="border:none;background:transparent;cursor:pointer;padding:0 2px;font-size:12px;line-height:1;color:inherit;">✎</button>
+                ${poolTagHtml}
+                <button type="button" title="Edit category & bound pool"
+                  onclick="editCategory(${safeId}, '${encodedName}', '${encodedType}', ${boundPoolId || 'null'})"
+                  style="border:none;background:transparent;cursor:pointer;padding:0 2px;font-size:12px;line-height:1;color:inherit;box-shadow:none;">✎</button>
                 <button type="button" title="Delete category"
                   onclick="deleteCategory(${safeId}, '${encodedName}')"
-                  style="border:none;background:transparent;cursor:pointer;padding:0 2px;font-size:12px;line-height:1;color:var(--expense);">✕</button>
+                  style="border:none;background:transparent;cursor:pointer;padding:0 2px;font-size:12px;line-height:1;color:var(--expense);box-shadow:none;">✕</button>
               </span>
             `;
           }).join('')
         : '<span class="muted">No categories</span>';
     }
 
-    window.editCategory = async function(id, encodedName, encodedType) {
+    function closeCatModal(playSound = true) {
+      const backdrop = $('catModalBackdrop');
+      if (!backdrop || backdrop.classList.contains('hidden')) return;
+      backdrop.classList.add('hidden');
+      if (playSound) SoundFX.modalClose();
+    }
+
+    $('closeCatModalBtn')?.addEventListener('click', () => closeCatModal(true));
+    $('cancelCatModalBtn')?.addEventListener('click', () => closeCatModal(true));
+    $('catModalBackdrop')?.addEventListener('click', (e) => { if (e.target === $('catModalBackdrop')) closeCatModal(true); });
+
+    window.editCategory = function(id, encodedName, encodedType, currentPoolId = null) {
       const currentName = decodeURIComponent(encodedName);
       const currentType = decodeURIComponent(encodedType);
-      const newName = prompt('Edit category name:', currentName);
-      if (newName === null) return;
-      const trimmedName = newName.trim();
+      const pools = getNormalizedPoolsForMonth();
+      if ($('editCatPoolInput')) {
+        $('editCatPoolInput').innerHTML = '<option value="">No Default Pool (General)</option>' +
+          pools.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.pool_name)}</option>`).join('');
+      }
+      $('editCatId').value = String(id);
+      $('editCatNameInput').value = currentName;
+      $('editCatTypeInput').value = ['Expense', 'Income', 'Saving'].includes(currentType) ? currentType : 'Expense';
+      $('editCatPoolInput').value = currentPoolId ? String(currentPoolId) : '';
+      $('catModalBackdrop')?.classList.remove('hidden');
+      SoundFX.modalOpen();
+      setTimeout(() => $('editCatNameInput')?.focus(), 50);
+    };
+
+    $('editCategoryForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const id = Number($('editCatId').value);
+      const trimmedName = ($('editCatNameInput').value || '').trim();
+      const trimmedType = $('editCatTypeInput').value;
+      const poolVal = $('editCatPoolInput').value;
+      const defaultPoolId = poolVal ? Number(poolVal) : null;
       if (!trimmedName) { toast('Category name cannot be empty', 'error'); return; }
-      const typeInput = prompt('Entry type (Expense, Income, Saving):', currentType);
-      if (typeInput === null) return;
-      const trimmedType = typeInput.trim();
-      if (!['Expense', 'Income', 'Saving'].includes(trimmedType)) { toast('Invalid entry type. Use Expense, Income, or Saving.', 'error'); return; }
+      const btn = $('saveCatModalBtn');
+      if (btn) btn.disabled = true;
       try {
         await apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/categories/${id}`, {
           method: 'PATCH',
-          body: JSON.stringify({ name: trimmedName, entry_type: trimmedType })
+          body: JSON.stringify({ name: trimmedName, entry_type: trimmedType, default_pool_id: defaultPoolId })
         });
-        toast('Category updated', 'success');
+        saveCatPoolBinding(state.wsId, id, trimmedName, defaultPoolId);
+        closeCatModal(false);
+        toast('Category & Pool binding updated', 'success');
         await loadWorkspaceDetails();
-      } catch (err) { toast(err.message, 'error'); }
-    };
+      } catch (err) {
+        toast(err.message, 'error');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
 
     window.deleteCategory = async function(id, encodedName) {
       const catName = decodeURIComponent(encodedName);
@@ -5454,10 +5623,27 @@ input[type="date"]::-webkit-date-and-time-value {
       return opts;
     }
 
+    window.onInlineTxCatChange = function(id) {
+      const typeEl = $(`inTxType_${id}`);
+      const catEl = $(`inTxCat_${id}`);
+      const poolEl = $(`inTxPool_${id}`);
+      if (!catEl || !poolEl) return;
+      const catObj = findCategoryByNameAndType(catEl.value, typeEl?.value || '');
+      const boundPoolId = getBoundPoolIdForCategory(catObj);
+      if (boundPoolId && [...poolEl.options].some((o) => String(o.value) === String(boundPoolId))) {
+        poolEl.value = String(boundPoolId);
+      } else {
+        poolEl.value = '';
+      }
+    };
+
     window.onInlineTxTypeChange = function(id) {
       const typeEl = $(`inTxType_${id}`);
       const catEl = $(`inTxCat_${id}`);
-      if (typeEl && catEl) catEl.innerHTML = buildInlineCategoryOptions(typeEl.value, catEl.value);
+      if (typeEl && catEl) {
+        catEl.innerHTML = buildInlineCategoryOptions(typeEl.value, catEl.value);
+        onInlineTxCatChange(id);
+      }
     };
 
     function rerenderTxPreservingScroll() {
@@ -5521,7 +5707,7 @@ input[type="date"]::-webkit-date-and-time-value {
                   <td class="tx-edit-cell"><select id="inTxMember_${rowId}" class="inline-tx-input">${buildInlineOptions(members, r.member_name, state.user?.display_name || 'Member')}</select></td>
                   <td class="tx-edit-cell"><select id="inTxType_${rowId}" class="inline-tx-input" onchange="onInlineTxTypeChange(${rowId})"><option value="Expense" ${r.entry_type === 'Expense' ? 'selected' : ''}>Expense</option><option value="Income" ${r.entry_type === 'Income' ? 'selected' : ''}>Income</option><option value="Saving" ${r.entry_type === 'Saving' ? 'selected' : ''}>Saving</option></select></td>
                   <td class="tx-edit-cell"><select id="inTxPool_${rowId}" class="inline-tx-input">${buildInlinePoolOptions(r.pool_id, r.pool_name)}</select></td>
-                  <td class="tx-edit-cell"><select id="inTxCat_${rowId}" class="inline-tx-input">${buildInlineCategoryOptions(r.entry_type || 'Expense', r.category)}</select></td>
+                  <td class="tx-edit-cell"><select id="inTxCat_${rowId}" class="inline-tx-input" onchange="onInlineTxCatChange(${rowId})">${buildInlineCategoryOptions(r.entry_type || 'Expense', r.category)}</select></td>
                   <td class="tx-edit-cell"><input type="number" step="any" min="0.01" id="inTxAmt_${rowId}" class="inline-tx-input amt-in" value="${escapeHtml(r.amount_mmk)}" /></td>
                   <td class="tx-edit-cell"><select id="inTxPay_${rowId}" class="inline-tx-input">${buildInlineOptions(payments, r.payment_method || 'Cash', 'Cash')}</select></td>
                   <td class="tx-edit-cell"><input type="text" id="inTxNote_${rowId}" class="inline-tx-input" value="${escapeHtml(r.notes || '')}" placeholder="Notes" /></td>
@@ -5981,7 +6167,8 @@ input[type="date"]::-webkit-date-and-time-value {
     });
 
     $('logoutBtn').addEventListener('click', () => handleLogout(true));
-    $('txType').addEventListener('change', updateCategoryDropdown);
+    $('txType').addEventListener('change', () => updateCategoryDropdown(true));
+    $('txCategory')?.addEventListener('change', applyDefaultPoolForSelectedCategory);
     $('txPool')?.addEventListener('change', updatePoolBalanceHint);
     $('dashManagePoolsBtn')?.addEventListener('click', () => activateTab('workspace', true));
 
@@ -6075,9 +6262,22 @@ input[type="date"]::-webkit-date-and-time-value {
 
     $('addCategoryForm').addEventListener('submit', async (e) => {
       e.preventDefault();
+      const catName = $('newCatName').value.trim();
+      const catType = $('newCatType').value;
+      const poolVal = $('newCatPool')?.value || '';
+      const defaultPoolId = poolVal ? Number(poolVal) : null;
+      if (!catName) return;
       try {
-        await apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/categories`, { method: 'POST', body: JSON.stringify({ name: $('newCatName').value.trim(), entry_type: $('newCatType').value }) });
-        $('newCatName').value = ''; toast('Category added', 'success'); await loadWorkspaceDetails();
+        const res = await apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/categories`, {
+          method: 'POST',
+          body: JSON.stringify({ name: catName, entry_type: catType, default_pool_id: defaultPoolId })
+        });
+        const createdId = res?.data?.id ?? res?.id ?? null;
+        saveCatPoolBinding(state.wsId, createdId, catName, defaultPoolId);
+        $('newCatName').value = '';
+        if ($('newCatPool')) $('newCatPool').value = '';
+        toast(defaultPoolId ? 'Category added & bound to Pool' : 'Category added', 'success');
+        await loadWorkspaceDetails();
       } catch (err) { toast(err.message, 'error'); }
     });
 
