@@ -2373,6 +2373,25 @@
       return [anchorMonth];
     }
 
+    function drawRoundedRectPath(ctx, x, y, w, h, r) {
+      const radius = Math.max(0, Math.min(Number(r || 0), Math.abs(w) / 2, Math.abs(h) / 2));
+      ctx.beginPath();
+      if (typeof ctx.roundRect === 'function') {
+        ctx.roundRect(x, y, w, h, radius);
+        return;
+      }
+      ctx.moveTo(x + radius, y);
+      ctx.lineTo(x + w - radius, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+      ctx.lineTo(x + w, y + h - radius);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+      ctx.lineTo(x + radius, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+      ctx.lineTo(x, y + radius);
+      ctx.quadraticCurveTo(x, y, x + radius, y);
+      ctx.closePath();
+    }
+
     function readFullLedger() {
       try {
         const raw = localStorage.getItem(STORAGE_KEYS.poolLedger);
@@ -2404,8 +2423,50 @@
       const wKey = String(wsId || '');
       const mKey = String(month || '');
       if (!all[wKey]) all[wKey] = {};
-      all[wKey][mKey] = ledgerEntry;
+      all[wKey][mKey] = {
+        rollovers: ledgerEntry && typeof ledgerEntry.rollovers === 'object' ? ledgerEntry.rollovers : {},
+        adjustments: Array.isArray(ledgerEntry?.adjustments) ? ledgerEntry.adjustments : [],
+        updatedAt: new Date().toISOString()
+      };
       writeFullLedger(all);
+    }
+
+    async function syncMonthLedgerToBackend(wsId, month, ledgerEntry) {
+      if (!wsId || !month) return false;
+      try {
+        await apiFetch(`/api/workspaces/${encodeURIComponent(wsId)}/pool-ledger?month=${encodeURIComponent(month)}`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            month,
+            rollovers: ledgerEntry?.rollovers || {},
+            adjustments: ledgerEntry?.adjustments || []
+          })
+        });
+        return true;
+      } catch {
+        // Backend pool-ledger route is optional until deployed; local cache remains active
+        return false;
+      }
+    }
+
+    async function hydrateMonthLedgerFromBackend(wsId, month) {
+      if (!wsId || !month) return getMonthLedger(wsId, month);
+      const localEntry = getMonthLedger(wsId, month);
+      try {
+        const res = await apiFetch(`/api/workspaces/${encodeURIComponent(wsId)}/pool-ledger?month=${encodeURIComponent(month)}`);
+        const remote = res?.data || res;
+        if (remote && (remote.rollovers || Array.isArray(remote.adjustments))) {
+          const merged = {
+            rollovers: remote.rollovers && typeof remote.rollovers === 'object' ? remote.rollovers : localEntry.rollovers,
+            adjustments: Array.isArray(remote.adjustments) ? remote.adjustments : localEntry.adjustments
+          };
+          saveMonthLedger(wsId, month, merged);
+          return merged;
+        }
+      } catch {
+        // Keep local ledger when endpoint returns 404/unimplemented
+      }
+      return localEntry;
     }
 
     function getNextMonthStr(ym) {
@@ -2940,6 +3001,7 @@
         });
         state.sixMonthTrend = sixMonths.map((ym) => trendMap.get(ym) || { month: ym, income: 0, expense: 0, saving: 0 });
 
+        await hydrateMonthLedgerFromBackend(ws, m);
         renderFormOptions();
         renderSettingsForm(memRes.data || []);
         renderCategories();
@@ -3286,6 +3348,7 @@
       const ledger = getMonthLedger(state.wsId, state.month);
       ledger.adjustments.push({ mode, fromPoolId: fromId, toPoolId: toId, amount: amt, createdAt: new Date().toISOString() });
       saveMonthLedger(state.wsId, state.month, ledger);
+      syncMonthLedgerToBackend(state.wsId, state.month, ledger);
       $('transferAmount').value = '';
       toast(`Adjusted ${fmtNum(amt)} from ${fromPool.pool_name} to ${toPool.pool_name}`, 'success');
       renderFormOptions(); renderPoolManager(); renderDashboard(); renderHomeSummary();
@@ -3311,6 +3374,7 @@
       }
       if (coveredTotal <= 0) { toast('လိုငွေညှိရန် လုံလောက်သော လက်ကျန်မရှိပါ', 'error'); return; }
       saveMonthLedger(state.wsId, state.month, ledger);
+      syncMonthLedgerToBackend(state.wsId, state.month, ledger);
       toast(`Auto-covered ${fmtNum(coveredTotal)} across over-budget pool(s)`, 'success');
       renderFormOptions(); renderPoolManager(); renderDashboard(); renderHomeSummary();
     });
@@ -3325,6 +3389,7 @@
       const nextLedger = getMonthLedger(state.wsId, nextMonth);
       surplusPools.forEach((p) => { nextLedger.rollovers[String(p.id)] = Number(p.remaining_balance || 0); });
       saveMonthLedger(state.wsId, nextMonth, nextLedger);
+      syncMonthLedgerToBackend(state.wsId, nextMonth, nextLedger);
       toast(`Rolled over ${fmtNum(totalSurplus)} to ${nextMonth}`, 'success');
     });
 
@@ -3377,7 +3442,7 @@
       const basePools = state.pools || [];
       const txList = state.transactions || [];
       const sum = state.summary || {};
-      if (txList.length > 0) return { isYearly: false, periodMode: 'monthly', periodLabel: state.month, ...aggregateMonthlyTransactions(txList, basePools, state.month), txList };
+      if (Array.isArray(state.transactions)) return { isYearly: false, periodMode: 'monthly', periodLabel: state.month, ...aggregateMonthlyTransactions(txList, basePools, state.month, true), txList };
 
       const { effectsByPool } = computePoolLedgerEffects(state.wsId, state.month);
       const fallbackPools = basePools.map((p) => {
