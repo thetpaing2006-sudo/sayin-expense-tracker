@@ -1447,6 +1447,34 @@ body {
     max-width: 100% !important;
   }
 }
+    /* Table / flex / grid item တွေ ညာဘက် ကျော်မထွက်အောင် ထိန်းခြင်း */
+main,
+section,
+.card,
+.tx-card,
+.tx-list,
+.tx-row,
+.tx-item,
+.summary-grid,
+.filter-bar {
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+table {
+  width: 100%;
+  max-width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
   </style>
 </head>
 <body>
