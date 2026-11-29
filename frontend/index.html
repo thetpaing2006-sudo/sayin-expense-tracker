@@ -1587,7 +1587,9 @@ input[type="date"]::-webkit-date-and-time-value {
         padding: 8px;
       }
     }
-/* ================= INLINE CARD LIST PANEL (ALL TABS) ================= */
+
+  
+    /* ================= INLINE CARD CATEGORY-MAPPED ACCORDION PANEL ================= */
     .kpi[data-inline-card] {
       cursor: pointer;
       transition: transform 0.14s ease, border-color 0.2s ease, box-shadow 0.2s ease;
@@ -1624,6 +1626,51 @@ input[type="date"]::-webkit-date-and-time-value {
       gap: 10px;
       margin-bottom: 10px;
     }
+    .cat-map-row {
+      cursor: pointer;
+      transition: background 0.14s ease;
+    }
+    .cat-map-row:hover {
+      background: rgba(34, 211, 238, 0.09);
+    }
+    [data-theme="light"] .cat-map-row:hover {
+      background: rgba(2, 132, 199, 0.08);
+    }
+    .cat-map-row.is-cat-open {
+      background: rgba(34, 211, 238, 0.14);
+    }
+    [data-theme="light"] .cat-map-row.is-cat-open {
+      background: rgba(2, 132, 199, 0.12);
+    }
+    .cat-nested-row > td {
+      padding: 8px 12px 12px 24px !important;
+      background: rgba(6, 12, 26, 0.72);
+      border-bottom: 1px solid rgba(34, 211, 238, 0.35);
+    }
+    [data-theme="light"] .cat-nested-row > td {
+      background: #f8fafc;
+      border-bottom: 1px solid rgba(2, 132, 199, 0.25);
+    }
+    .cat-nested-box {
+      border-left: 3px solid var(--aqua);
+      padding-left: 12px;
+      border-radius: 6px;
+    }
+    .cat-nested-table {
+      width: 100%;
+      font-size: 12px;
+    }
+    .cat-nested-table th,
+    .cat-nested-table td {
+      padding: 6px 8px !important;
+    }
+    .cat-caret {
+      display: inline-block;
+      width: 16px;
+      font-weight: 800;
+      color: var(--aqua);
+    }
+
   </style>
 </head>
 <body>
@@ -6538,9 +6585,12 @@ input[type="date"]::-webkit-date-and-time-value {
         if (key) openChartInspector(key);
       });
     });
-/* ================= UNIVERSAL INLINE CARD LIST CONTROLLER ================= */
+
+  
+    /* ================= UNIVERSAL INLINE CARD CATEGORY-MAPPED ACCORDION ================= */
     (function initUniversalCardInlinePanels() {
-      const expandedMap = new Map(); // gridKey -> activeCardKey
+      const expandedMap = new Map();       // gridKey -> activeCardKey
+      const expandedCatState = new Map();  // `${gridKey}::${cardKey}` -> Set(catKey)
 
       function getHomeOrMonthTx() {
         return Array.isArray(state.transactions) ? state.transactions : [];
@@ -6556,42 +6606,216 @@ input[type="date"]::-webkit-date-and-time-value {
         };
       }
 
-      function buildTxTableHtml(rows, cur, emptyMsg) {
-        if (!rows || !rows.length) {
-          return `<tr><td colspan="8" class="muted">${escapeHtml(emptyMsg || 'စာရင်းမှတ်တမ်း မရှိသေးပါ။')}</td></tr>`;
-        }
-        return rows.map((r) => `
-          <tr>
-            <td>${escapeHtml(normalizeIsoDate(r.tx_date) || r.tx_date || '-')}</td>
-            <td>${escapeHtml(r.member_name || '-')}</td>
-            <td><span class="pill ${escapeHtml(r.entry_type)}">${escapeHtml(r.entry_type)}</span></td>
-            <td>${r.pool_name ? `<span class="pill Pool">${escapeHtml(r.pool_name)}</span>` : '<span class="muted">General</span>'}</td>
-            <td>${escapeHtml(r.category || '-')}</td>
-            <td><strong>${fmtNum(r.amount_mmk)}</strong> ${escapeHtml(cur)}</td>
-            <td>${escapeHtml(r.payment_method || '-')}</td>
-            <td>${escapeHtml(r.notes || '-')}</td>
-          </tr>
-        `).join('');
+      function groupTransactionsByCategory(rows) {
+        const poolById = new Map((state.pools || []).map((p) => [Number(p.id), p]));
+        const catMetaMap = new Map();
+        (state.categories || []).forEach((c) => {
+          const k = `${String(c.entry_type || '').trim()}::${String(c.name || '').trim().toLowerCase()}`;
+          const bPid = typeof getBoundPoolIdForCategory === 'function' ? getBoundPoolIdForCategory(c) : null;
+          catMetaMap.set(k, {
+            boundPool: bPid ? poolById.get(Number(bPid)) : null
+          });
+        });
+
+        const groupsMap = new Map();
+        let grandTotal = 0;
+
+        (rows || []).forEach((tx) => {
+          const catName = String(tx.category || 'Uncategorized').trim() || 'Uncategorized';
+          const eType = String(tx.entry_type || 'Expense').trim();
+          const key = `${eType}::${catName.toLowerCase()}`;
+          const amt = Number(tx.amount_mmk || 0);
+          grandTotal += amt;
+
+          if (!groupsMap.has(key)) {
+            const meta = catMetaMap.get(key);
+            const fallbackPool = tx.pool_name ? { pool_name: tx.pool_name, color_tag: '#22d3ee' } : null;
+            groupsMap.set(key, {
+              key,
+              category: catName,
+              entry_type: eType,
+              boundPool: meta?.boundPool || fallbackPool,
+              total: 0,
+              items: []
+            });
+          }
+          const g = groupsMap.get(key);
+          g.total += amt;
+          g.items.push(tx);
+        });
+
+        const groups = [...groupsMap.values()].sort((a, b) => b.total - a.total);
+        groups.forEach((g) => {
+          g.sharePct = grandTotal > 0 ? ((g.total / grandTotal) * 100).toFixed(1) : '0.0';
+          g.items.sort((x, y) => String(y.tx_date || '').localeCompare(String(x.tx_date || '')));
+        });
+
+        return { groups, grandTotal };
       }
 
-      function buildPoolSummaryTableHtml(pools, cur) {
-        if (!pools || !pools.length) {
-          return '<tr><td colspan="6" class="muted">Budget Pool မရှိသေးပါ။</td></tr>';
+      function buildCategoryMappedTableHtml(rows, cur, openCatsSet, emptyMsg) {
+        const { groups, grandTotal } = groupTransactionsByCategory(rows);
+        if (!groups.length) {
+          return `<table><tbody><tr><td class="muted">${escapeHtml(emptyMsg || 'စာရင်းမှတ်တမ်း မရှိသေးပါ။')}</td></tr></tbody></table>`;
         }
-        return pools.map((p) => {
+
+        const bodyRows = groups.map((g) => {
+          const isOpen = openCatsSet.has(g.key);
+          const poolBadge = g.boundPool
+            ? `<span style="display:inline-flex;align-items:center;gap:4px;padding:1px 8px;border-radius:999px;font-size:11px;background:rgba(34,211,238,0.15);border:1px solid rgba(34,211,238,0.38);color:var(--aqua);">💧 ${escapeHtml(g.boundPool.pool_name)}</span>`
+            : '<span class="muted">General</span>';
+
+          const txSubRows = g.items.map((r) => `
+            <tr>
+              <td>${escapeHtml(normalizeIsoDate(r.tx_date) || r.tx_date || '-')}</td>
+              <td>${escapeHtml(r.member_name || '-')}</td>
+              <td>${r.pool_name ? `<span class="pill Pool">${escapeHtml(r.pool_name)}</span>` : '<span class="muted">General</span>'}</td>
+              <td><strong>${fmtNum(r.amount_mmk)}</strong> ${escapeHtml(cur)}</td>
+              <td>${escapeHtml(r.payment_method || '-')}</td>
+              <td>${escapeHtml(r.notes || '-')}</td>
+            </tr>
+          `).join('');
+
+          return `
+            <tr class="cat-map-row ${isOpen ? 'is-cat-open' : ''}" data-cat-toggle="${escapeHtml(g.key)}" title="Click to expand/collapse ${escapeHtml(g.category)} transactions">
+              <td>
+                <span class="cat-caret">${isOpen ? '▾' : '▸'}</span>
+                <strong>${escapeHtml(g.category)}</strong>
+              </td>
+              <td><span class="pill ${escapeHtml(g.entry_type)}">${escapeHtml(g.entry_type)}</span></td>
+              <td>${poolBadge}</td>
+              <td>${g.items.length} tx</td>
+              <td><strong>${fmtNum(g.total)}</strong> ${escapeHtml(cur)}</td>
+              <td><span class="muted">${g.sharePct}%</span></td>
+            </tr>
+            ${isOpen ? `
+              <tr class="cat-nested-row">
+                <td colspan="6">
+                  <div class="cat-nested-box">
+                    <table class="cat-nested-table">
+                      <thead>
+                        <tr>
+                          <th>Date</th>
+                          <th>Member</th>
+                          <th>Budget Pool</th>
+                          <th>Amount</th>
+                          <th>Payment</th>
+                          <th>Notes</th>
+                        </tr>
+                      </thead>
+                      <tbody>${txSubRows}</tbody>
+                    </table>
+                  </div>
+                </td>
+              </tr>
+            ` : ''}
+          `;
+        }).join('');
+
+        return `
+          <table>
+            <thead>
+              <tr>
+                <th>Category (Click to Expand)</th>
+                <th>Type</th>
+                <th>Mapped Pool</th>
+                <th>Count</th>
+                <th>Category Total</th>
+                <th>Share %</th>
+              </tr>
+            </thead>
+            <tbody>${bodyRows}</tbody>
+            <tfoot>
+              <tr>
+                <td colspan="4" style="text-align:right;"><strong>Grand Total</strong></td>
+                <td colspan="2"><strong>${fmtNum(grandTotal)} ${escapeHtml(cur)}</strong></td>
+              </tr>
+            </tfoot>
+          </table>
+        `;
+      }
+
+      function buildPoolSummaryTableHtml(pools, cur, periodTxList, openCatsSet) {
+        if (!pools || !pools.length) {
+          return '<table><tbody><tr><td class="muted">Budget Pool မရှိသေးပါ။</td></tr></tbody></table>';
+        }
+        const bodyRows = pools.map((p) => {
+          const pid = Number(p.id);
+          const pKey = `poolgroup::${pid}`;
+          const isOpen = openCatsSet.has(pKey);
           const rem = Number(p.remaining_balance || 0);
           const remCls = rem < 0 ? 'rem-over' : Number(p.utilization_pct || 0) >= 80 ? 'rem-warn' : 'rem-ok';
+
+          const poolTx = (periodTxList || []).filter((t) => {
+            const sameId = t.pool_id !== null && t.pool_id !== undefined && String(t.pool_id).trim() !== '' && Number(t.pool_id) === pid;
+            const sameName = String(t.pool_name || '').trim().toLowerCase() === String(p.pool_name || '').trim().toLowerCase();
+            return sameId || sameName;
+          });
+          const { groups } = groupTransactionsByCategory(poolTx);
+
+          const catMiniRows = groups.length
+            ? groups.map((g) => `
+                <tr>
+                  <td><strong>${escapeHtml(g.category)}</strong></td>
+                  <td><span class="pill ${escapeHtml(g.entry_type)}">${escapeHtml(g.entry_type)}</span></td>
+                  <td>${g.items.length} tx</td>
+                  <td><strong>${fmtNum(g.total)}</strong> ${escapeHtml(cur)}</td>
+                  <td>${g.sharePct}%</td>
+                </tr>
+              `).join('')
+            : '<tr><td colspan="5" class="muted">ဤ Pool အောက်တွင် စာရင်းမရှိသေးပါ။</td></tr>';
+
           return `
-            <tr>
-              <td><span class="pool-dot" style="background:${escapeHtml(p.color_tag || '#22d3ee')};display:inline-block;margin-right:6px;"></span><strong>${escapeHtml(p.pool_name)}</strong></td>
+            <tr class="cat-map-row ${isOpen ? 'is-cat-open' : ''}" data-cat-toggle="${escapeHtml(pKey)}" title="Click to inspect category breakdown in ${escapeHtml(p.pool_name)}">
+              <td>
+                <span class="cat-caret">${isOpen ? '▾' : '▸'}</span>
+                <span class="pool-dot" style="background:${escapeHtml(p.color_tag || '#22d3ee')};display:inline-block;margin-right:6px;"></span>
+                <strong>${escapeHtml(p.pool_name)}</strong>
+              </td>
               <td>${fmtNum(p.available_budget)} ${escapeHtml(cur)}</td>
               <td>${fmtNum(p.spent_amount)} ${escapeHtml(cur)}</td>
               <td><strong class="${remCls}">${fmtNum(rem)} ${escapeHtml(cur)}</strong></td>
               <td>${escapeHtml(p.utilization_pct ?? 0)}%</td>
               <td><span class="pill ${rem < 0 ? 'Expense' : 'Income'}">${rem < 0 ? 'Over Budget' : 'Active'}</span></td>
             </tr>
+            ${isOpen ? `
+              <tr class="cat-nested-row">
+                <td colspan="6">
+                  <div class="cat-nested-box">
+                    <table class="cat-nested-table">
+                      <thead>
+                        <tr>
+                          <th>Category inside ${escapeHtml(p.pool_name)}</th>
+                          <th>Type</th>
+                          <th>Tx Count</th>
+                          <th>Spent Total</th>
+                          <th>Share %</th>
+                        </tr>
+                      </thead>
+                      <tbody>${catMiniRows}</tbody>
+                    </table>
+                  </div>
+                </td>
+              </tr>
+            ` : ''}
           `;
         }).join('');
+
+        return `
+          <table>
+            <thead>
+              <tr>
+                <th>Budget Pool (Click for Categories)</th>
+                <th>Available Budget</th>
+                <th>Spent</th>
+                <th>Remaining</th>
+                <th>Used %</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>${bodyRows}</tbody>
+          </table>
+        `;
       }
 
       function resolveCardPanelData(cardKey) {
@@ -6604,20 +6828,20 @@ input[type="date"]::-webkit-date-and-time-value {
         if (cardKey === 'home:income') {
           const rows = getHomeOrMonthTx().filter((t) => t.entry_type === 'Income');
           const sum = rows.reduce((a, b) => a + Number(b.amount_mmk || 0), 0);
-          return { title: `Income List (${state.month})`, meta: `${rows.length} items · Total: ${fmtNum(sum)} ${cur}`, mode: 'tx', rows, cur, txType: 'Income' };
+          return { title: `Income by Category (${state.month})`, meta: `${rows.length} items · Total: ${fmtNum(sum)} ${cur}`, mode: 'cat_tx', rows, cur, txType: 'Income' };
         }
         if (cardKey === 'home:expense') {
           const rows = getHomeOrMonthTx().filter((t) => t.entry_type === 'Expense');
           const sum = rows.reduce((a, b) => a + Number(b.amount_mmk || 0), 0);
-          return { title: `Expense List (${state.month})`, meta: `${rows.length} items · Total: ${fmtNum(sum)} ${cur}`, mode: 'tx', rows, cur, txType: 'Expense' };
+          return { title: `Expense by Category (${state.month})`, meta: `${rows.length} items · Total: ${fmtNum(sum)} ${cur}`, mode: 'cat_tx', rows, cur, txType: 'Expense' };
         }
         if (cardKey === 'home:poolRem') {
           const remSum = monthPools.reduce((a, p) => a + Number(p.remaining_balance || 0), 0);
-          return { title: `Budget Pools Remaining (${state.month})`, meta: `${monthPools.length} pools · Remaining: ${fmtNum(remSum)} ${cur}`, mode: 'pools', pools: monthPools, cur };
+          return { title: `Budget Pools & Categories (${state.month})`, meta: `${monthPools.length} pools · Remaining: ${fmtNum(remSum)} ${cur}`, mode: 'pools', pools: monthPools, rows: getHomeOrMonthTx(), cur };
         }
         if (cardKey === 'home:net') {
           const rows = getHomeOrMonthTx();
-          return { title: `All Transactions (${state.month})`, meta: `${rows.length} items`, mode: 'tx', rows, cur };
+          return { title: `All Activity by Category (${state.month})`, meta: `${rows.length} items`, mode: 'cat_tx', rows, cur };
         }
 
         // 2. DASHBOARD TAB KPI CARDS
@@ -6627,25 +6851,25 @@ input[type="date"]::-webkit-date-and-time-value {
           if (cardKey === 'dash:income') {
             const rows = txList.filter((t) => t.entry_type === 'Income');
             const sum = rows.reduce((a, b) => a + Number(b.amount_mmk || 0), 0);
-            return { title: `Total Income (${periodLabel})`, meta: `${rows.length} items · ${fmtNum(sum)} ${cur}`, mode: 'tx', rows, cur, txType: 'Income' };
+            return { title: `Total Income by Category (${periodLabel})`, meta: `${rows.length} items · ${fmtNum(sum)} ${cur}`, mode: 'cat_tx', rows, cur, txType: 'Income' };
           }
           if (cardKey === 'dash:poolAlloc') {
             const pools = vm.pools || monthPools;
             const sum = pools.reduce((a, p) => a + Number(p.available_budget || 0), 0);
-            return { title: `Allocated Budget Pools (${periodLabel})`, meta: `${pools.length} pools · Total Budget: ${fmtNum(sum)} ${cur}`, mode: 'pools', pools, cur };
+            return { title: `Allocated Budget Pools (${periodLabel})`, meta: `${pools.length} pools · Total Budget: ${fmtNum(sum)} ${cur}`, mode: 'pools', pools, rows: txList, cur };
           }
           if (cardKey === 'dash:expense') {
             const rows = txList.filter((t) => t.entry_type === 'Expense');
             const sum = rows.reduce((a, b) => a + Number(b.amount_mmk || 0), 0);
-            return { title: `Total Expense (${periodLabel})`, meta: `${rows.length} items · ${fmtNum(sum)} ${cur}`, mode: 'tx', rows, cur, txType: 'Expense' };
+            return { title: `Total Expense by Category (${periodLabel})`, meta: `${rows.length} items · ${fmtNum(sum)} ${cur}`, mode: 'cat_tx', rows, cur, txType: 'Expense' };
           }
           if (cardKey === 'dash:poolRem') {
             const pools = vm.pools || monthPools;
             const rem = pools.reduce((a, p) => a + Number(p.remaining_balance || 0), 0);
-            return { title: `Remaining Pool Balances (${periodLabel})`, meta: `${pools.length} pools · Remaining: ${fmtNum(rem)} ${cur}`, mode: 'pools', pools, cur };
+            return { title: `Remaining Pool Balances (${periodLabel})`, meta: `${pools.length} pools · Remaining: ${fmtNum(rem)} ${cur}`, mode: 'pools', pools, rows: txList, cur };
           }
           if (cardKey === 'dash:net') {
-            return { title: `All Period Transactions (${periodLabel})`, meta: `${txList.length} records`, mode: 'tx', rows: txList, cur };
+            return { title: `All Period Activity by Category (${periodLabel})`, meta: `${txList.length} records`, mode: 'cat_tx', rows: txList, cur };
           }
         }
 
@@ -6661,18 +6885,18 @@ input[type="date"]::-webkit-date-and-time-value {
             return sameId || sameName;
           });
           const sum = rows.reduce((a, b) => a + Number(b.amount_mmk || 0), 0);
-          return { title: `${poolName} — Transactions (${periodLabel})`, meta: `${rows.length} items · Total: ${fmtNum(sum)} ${cur}`, mode: 'tx', rows, cur, poolId };
+          return { title: `${poolName} — Category Breakdown (${periodLabel})`, meta: `${rows.length} items · Total: ${fmtNum(sum)} ${cur}`, mode: 'cat_tx', rows, cur, poolId };
         }
 
         // 4. POOL MANAGEMENT KPI CARDS
         if (cardKey.startsWith('poolmgr:')) {
           if (cardKey === 'poolmgr:budget' || cardKey === 'poolmgr:remaining') {
-            return { title: `Active Budget Pools (${state.month})`, meta: `${monthPools.length} pools`, mode: 'pools', pools: monthPools, cur };
+            return { title: `Active Budget Pools & Categories (${state.month})`, meta: `${monthPools.length} pools`, mode: 'pools', pools: monthPools, rows: getHomeOrMonthTx(), cur };
           }
           if (cardKey === 'poolmgr:spent') {
             const rows = getHomeOrMonthTx().filter((t) => t.entry_type === 'Expense' && t.pool_id !== null && t.pool_id !== undefined && String(t.pool_id).trim() !== '');
             const sum = rows.reduce((a, b) => a + Number(b.amount_mmk || 0), 0);
-            return { title: `All Pool Expense Transactions (${state.month})`, meta: `${rows.length} items · Total: ${fmtNum(sum)} ${cur}`, mode: 'tx', rows, cur, txType: 'Expense' };
+            return { title: `Pool Expense by Category (${state.month})`, meta: `${rows.length} items · Total: ${fmtNum(sum)} ${cur}`, mode: 'cat_tx', rows, cur, txType: 'Expense' };
           }
         }
         return null;
@@ -6693,38 +6917,16 @@ input[type="date"]::-webkit-date-and-time-value {
         const info = resolveCardPanelData(activeKey);
         if (!info) return;
 
+        const stateKey = `${gridKey}::${activeKey}`;
+        if (!expandedCatState.has(stateKey)) expandedCatState.set(stateKey, new Set());
+        const openCatsSet = expandedCatState.get(stateKey);
+
         const panel = document.createElement('div');
         panel.className = 'inline-card-panel';
 
         const tableHtml = info.mode === 'pools'
-          ? `<table>
-               <thead>
-                 <tr>
-                   <th>Budget Pool</th>
-                   <th>Available Budget</th>
-                   <th>Spent</th>
-                   <th>Remaining</th>
-                   <th>Used %</th>
-                   <th>Status</th>
-                 </tr>
-               </thead>
-               <tbody>${buildPoolSummaryTableHtml(info.pools, info.cur)}</tbody>
-             </table>`
-          : `<table>
-               <thead>
-                 <tr>
-                   <th>Date</th>
-                   <th>Member</th>
-                   <th>Type</th>
-                   <th>Budget Pool</th>
-                   <th>Category</th>
-                   <th>Amount</th>
-                   <th>Payment</th>
-                   <th>Notes</th>
-                 </tr>
-               </thead>
-               <tbody>${buildTxTableHtml(info.rows, info.cur)}</tbody>
-             </table>`;
+          ? buildPoolSummaryTableHtml(info.pools, info.cur, info.rows, openCatsSet)
+          : buildCategoryMappedTableHtml(info.rows, info.cur, openCatsSet);
 
         panel.innerHTML = `
           <div class="inline-card-panel-head">
@@ -6733,12 +6935,35 @@ input[type="date"]::-webkit-date-and-time-value {
               <span class="muted" style="margin-left:8px;">${escapeHtml(info.meta)}</span>
             </div>
             <div class="inline-form" style="gap:6px;">
-              ${info.mode === 'tx' ? '<button type="button" class="small" data-inline-open-tx>Open in Transactions ↗</button>' : ''}
+              <button type="button" class="small" data-inline-expand-all>${openCatsSet.size ? 'Collapse All' : 'Expand All'}</button>
+              ${info.mode === 'cat_tx' ? '<button type="button" class="small" data-inline-open-tx>Open in Transactions ↗</button>' : ''}
               <button type="button" class="small danger" data-inline-close>Hide ✕</button>
             </div>
           </div>
           <div class="table-wrap">${tableHtml}</div>
         `;
+
+        // Toggle individual category / pool row inside table
+        panel.querySelectorAll('[data-cat-toggle]').forEach((rowEl) => {
+          rowEl.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const cKey = rowEl.dataset.catToggle;
+            if (openCatsSet.has(cKey)) openCatsSet.delete(cKey);
+            else openCatsSet.add(cKey);
+            renderInlinePanelForGrid(gridEl, gridKey);
+          });
+        });
+
+        // Expand / Collapse all rows inside table
+        panel.querySelector('[data-inline-expand-all]')?.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (openCatsSet.size > 0) {
+            openCatsSet.clear();
+          } else {
+            panel.querySelectorAll('[data-cat-toggle]').forEach((r) => openCatsSet.add(r.dataset.catToggle));
+          }
+          renderInlinePanelForGrid(gridEl, gridKey);
+        });
 
         panel.querySelector('[data-inline-close]')?.addEventListener('click', (e) => {
           e.stopPropagation();
@@ -6789,7 +7014,6 @@ input[type="date"]::-webkit-date-and-time-value {
       }
 
       function bindAllCardGrids() {
-        // Home KPI Grid
         const homeGrid = document.querySelector('#tab-home .kpi-grid');
         if (homeGrid) {
           const cards = [...homeGrid.querySelectorAll('.kpi')];
@@ -6801,7 +7025,6 @@ input[type="date"]::-webkit-date-and-time-value {
           ]);
         }
 
-        // Dashboard KPI Grid
         const dashGrid = document.querySelector('#tab-dashboard .kpi-grid');
         if (dashGrid) {
           const cards = [...dashGrid.querySelectorAll('.kpi')];
@@ -6814,7 +7037,6 @@ input[type="date"]::-webkit-date-and-time-value {
           ]);
         }
 
-        // Dashboard Budget Pool Cards Grid
         const poolGrid = $('dashboardPoolCards');
         if (poolGrid) {
           const poolCards = [...poolGrid.querySelectorAll('.pool-card[data-pool-id]')].map((el) => ({
@@ -6824,7 +7046,6 @@ input[type="date"]::-webkit-date-and-time-value {
           bindInlineGrid(poolGrid, 'dash-pools', poolCards);
         }
 
-        // Pool Management KPI Grid
         const pmGrid = document.querySelector('#tab-workspace .kpi-grid');
         if (pmGrid) {
           const cards = [...pmGrid.querySelectorAll('.kpi')];
@@ -6836,7 +7057,6 @@ input[type="date"]::-webkit-date-and-time-value {
         }
       }
 
-      // Hook into existing render functions so panels stay synced after data refresh
       ['renderHomeSummary', 'renderDashboard', 'renderPoolManager'].forEach((fnName) => {
         const orig = window[fnName];
         if (typeof orig === 'function' && !orig.__inlineWrapped) {
@@ -6856,6 +7076,7 @@ input[type="date"]::-webkit-date-and-time-value {
         bindAllCardGrids();
       }
     })();
+
   </script>
 </body>
 </html>
