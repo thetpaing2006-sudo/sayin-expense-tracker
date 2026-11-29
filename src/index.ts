@@ -1156,46 +1156,49 @@ app.post('/api/workspaces/:wsId/transactions', async (c) => {
 })
 
 app.patch('/api/workspaces/:wsId/transactions/:id', async (c) => {
-  const user = c.get('user')
-  const wsId = c.req.param('wsId')
-  const id = Number(c.req.param('id'))
-  if (!(await hasWorkspaceAccess(c.env.family_expense_portal_db, wsId, user))) return c.json({ error: 'Forbidden' }, 403)
-  if (!id) return c.json({ error: 'Invalid transaction id' }, 400)
+  try {
+    const user = c.get('user')
+    const wsId = c.req.param('wsId')
+    const id = Number(c.req.param('id'))
+    if (!(await hasWorkspaceAccess(c.env.family_expense_portal_db, wsId, user))) return c.json({ error: 'Forbidden' }, 403)
+    if (!id) return c.json({ error: 'Invalid transaction id' }, 400)
 
-  await ensureBudgetPoolSchema(c.env.family_expense_portal_db)
-  const existing = await c.env.family_expense_portal_db
-    .prepare('SELECT * FROM transactions WHERE id = ? AND workspace_id = ?')
-    .bind(id, wsId)
-    .first<{ tx_date: string; member_name: string; entry_type: string; category: string; amount_mmk: number; payment_method: string; notes: string | null; pool_id: number | null }>()
-  if (!existing) return c.json({ error: 'Transaction not found' }, 404)
+    await ensureBudgetPoolSchema(c.env.family_expense_portal_db)
+    const existing = await c.env.family_expense_portal_db
+      .prepare('SELECT * FROM transactions WHERE id = ? AND workspace_id = ?')
+      .bind(id, wsId)
+      .first<{ tx_date: string; member_name: string; entry_type: string; category: string; amount_mmk: number; payment_method: string; notes: string | null; pool_id: number | null }>()
+    if (!existing) return c.json({ error: 'Transaction not found' }, 404)
 
-  const body = await c.req.json().catch(() => ({}))
-  const txDate = typeof body.tx_date === 'string' && body.tx_date.trim() ? body.tx_date.trim() : existing.tx_date
-  const txMonth = txDate.slice(0, 7)
-  const memberName = typeof body.member_name === 'string' && body.member_name.trim() ? body.member_name.trim() : existing.member_name
-  const entryType = typeof body.entry_type === 'string' && ['Income', 'Expense', 'Saving'].includes(body.entry_type) ? body.entry_type : existing.entry_type
-  const category = typeof body.category === 'string' && body.category.trim() ? body.category.trim() : existing.category
-  const amountMmk = body.amount_mmk !== undefined ? Number(body.amount_mmk) : existing.amount_mmk
-  const paymentMethod = typeof body.payment_method === 'string' && body.payment_method.trim() ? body.payment_method.trim() : existing.payment_method
-  const notes = body.notes !== undefined ? (body.notes ? String(body.notes) : null) : existing.notes
-  const poolId = body.pool_id !== undefined ? (body.pool_id ? Number(body.pool_id) : null) : existing.pool_id
+    const body = await c.req.json().catch(() => ({}))
+    const txDate = typeof body.tx_date === 'string' && body.tx_date.trim() ? body.tx_date.trim() : existing.tx_date
+    const memberName = typeof body.member_name === 'string' && body.member_name.trim() ? body.member_name.trim() : existing.member_name
+    const entryType = typeof body.entry_type === 'string' && ['Income', 'Expense', 'Saving'].includes(body.entry_type) ? body.entry_type : existing.entry_type
+    const category = typeof body.category === 'string' && body.category.trim() ? body.category.trim() : existing.category
+    const amountMmk = body.amount_mmk !== undefined ? Number(String(body.amount_mmk).replace(/,/g, '')) : existing.amount_mmk
+    const paymentMethod = typeof body.payment_method === 'string' && body.payment_method.trim() ? body.payment_method.trim() : existing.payment_method
+    const notes = body.notes !== undefined ? (body.notes ? String(body.notes).trim() : null) : existing.notes
+    const poolId = body.pool_id !== undefined ? (body.pool_id ? Number(body.pool_id) : null) : existing.pool_id
 
-  if (!txDate || !memberName || !category || !(amountMmk > 0)) return c.json({ error: 'Invalid input fields' }, 400)
+    if (!txDate || !memberName || !category || !(amountMmk > 0)) return c.json({ error: 'Invalid input fields' }, 400)
 
-  await c.env.family_expense_portal_db
-    .prepare(
-      `UPDATE transactions
-       SET tx_date = ?, tx_month = ?, member_name = ?, entry_type = ?, category = ?, amount_mmk = ?, payment_method = ?, notes = ?, pool_id = ?
-       WHERE id = ? AND workspace_id = ?`
-    )
-    .bind(txDate, txMonth, memberName, entryType, category, amountMmk, paymentMethod, notes, poolId, id, wsId)
-    .run()
+    await c.env.family_expense_portal_db
+      .prepare(
+        `UPDATE transactions
+         SET tx_date = ?, member_name = ?, entry_type = ?, category = ?, amount_mmk = ?, payment_method = ?, notes = ?, pool_id = ?
+         WHERE id = ? AND workspace_id = ?`
+      )
+      .bind(txDate, memberName, entryType, category, amountMmk, paymentMethod, notes, poolId, id, wsId)
+      .run()
 
-  const updated = await c.env.family_expense_portal_db
-    .prepare('SELECT * FROM transactions WHERE id = ? AND workspace_id = ?')
-    .bind(id, wsId)
-    .first()
-  return c.json({ success: true, data: updated })
+    const updated = await c.env.family_expense_portal_db
+      .prepare('SELECT * FROM transactions WHERE id = ? AND workspace_id = ?')
+      .bind(id, wsId)
+      .first()
+    return c.json({ success: true, data: updated })
+  } catch (err: any) {
+    return c.json({ error: err?.message || 'Failed to update transaction' }, 500)
+  }
 })
 
 app.delete('/api/workspaces/:wsId/transactions/:id', async (c) => {
