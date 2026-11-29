@@ -2149,6 +2149,9 @@ input[type="date"]::-webkit-date-and-time-value {
                 </div>
                 <div class="inline-form" style="flex: 1 1 380px; justify-content: flex-end;">
                   <button type="button" class="primary" id="openAddTxModalBtn">+ Add Transaction</button>
+                  <button type="button" id="bulkEditTxBtn" onclick="toggleBulkEditTx(true)">Edit</button>
+                  <button type="button" class="primary hidden" id="bulkSaveTxBtn" onclick="saveAllBulkEditedTx()">Save All</button>
+                  <button type="button" class="hidden" id="bulkCancelTxBtn" onclick="toggleBulkEditTx(false)">Cancel</button>
                   <input type="search" id="txSearch" placeholder="Search pool, category, member, note..." />
                   <select id="txTypeFilter" style="max-width: 150px;">
                     <option value="">All Types</option>
@@ -3390,7 +3393,7 @@ input[type="date"]::-webkit-date-and-time-value {
       const backdrop = $('txModalBackdrop');
       if (!backdrop || backdrop.classList.contains('hidden')) return;
       backdrop.classList.add('hidden');
-      if (inlineEditingTxId !== null) { inlineEditingTxId = null; rerenderTxPreservingScroll(); }
+      if (isBulkEditingTx) { isBulkEditingTx = false; syncBulkTxButtons(); rerenderTxPreservingScroll(); }
       if (playSound) SoundFX.modalClose();
     }
 
@@ -5397,6 +5400,7 @@ input[type="date"]::-webkit-date-and-time-value {
     async function runCleanRefresh(showToast = true) {
       dirtyPoolIds.clear();
       isPoolBulkEditMode = false;
+      isBulkEditingTx = false;
       closeDashboardDrilldown();
       await loadWorkspaceDetails({ force: true });
       if (!$('tab-admin')?.classList.contains('hidden') && isAnyAdmin()) await loadFullAdminConsole();
@@ -5675,7 +5679,16 @@ input[type="date"]::-webkit-date-and-time-value {
       await loadWorkspaceDetails();
     });
 
-    let inlineEditingTxId = null;
+    let isBulkEditingTx = false;
+
+    function syncBulkTxButtons() {
+      const editBtn = $('bulkEditTxBtn');
+      const saveBtn = $('bulkSaveTxBtn');
+      const cancelBtn = $('bulkCancelTxBtn');
+      if (editBtn) editBtn.classList.toggle('hidden', isBulkEditingTx);
+      if (saveBtn) saveBtn.classList.toggle('hidden', !isBulkEditingTx);
+      if (cancelBtn) cancelBtn.classList.toggle('hidden', !isBulkEditingTx);
+    }
 
     function buildInlineCategoryOptions(entryType, currentCat) {
       const filtered = (state.categories || []).filter((c) => c.entry_type === entryType);
@@ -5736,39 +5749,110 @@ input[type="date"]::-webkit-date-and-time-value {
       if (wrap) wrap.scrollLeft = prevLeft;
     }
 
-    window.startEditTx = function(id) { inlineEditingTxId = Number(id); rerenderTxPreservingScroll(); };
-    window.cancelInlineEditTx = function() { inlineEditingTxId = null; rerenderTxPreservingScroll(); };
+    window.toggleBulkEditTx = function(enable) {
+      isBulkEditingTx = Boolean(enable);
+      syncBulkTxButtons();
+      rerenderTxPreservingScroll();
+    };
 
-    window.saveInlineEditTx = async function(id) {
-      const numId = Number(id);
-      const txDate = $(`inTxDate_${numId}`)?.value || '';
-      const memberName = $(`inTxMember_${numId}`)?.value || '';
-      const entryType = $(`inTxType_${numId}`)?.value || 'Expense';
-      const poolVal = $(`inTxPool_${numId}`)?.value || '';
-      const category = $(`inTxCat_${numId}`)?.value || '';
-      const amountMmk = Number($(`inTxAmt_${numId}`)?.value || 0);
-      const paymentMethod = $(`inTxPay_${numId}`)?.value || 'Cash';
-      const notes = ($(`inTxNote_${numId}`)?.value || '').trim();
-      if (!txDate) { toast('Date is required', 'error'); return; }
-      if (!(amountMmk > 0)) { toast('Amount must be greater than 0', 'error'); return; }
-      const saveBtn = $(`inTxSaveBtn_${numId}`);
-      if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = 'Saving...'; }
-      try {
-        await apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/transactions/${numId}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ tx_date: txDate, member_name: memberName, entry_type: entryType, category, amount_mmk: amountMmk, payment_method: paymentMethod, notes, pool_id: poolVal ? Number(poolVal) : null })
-        });
-        inlineEditingTxId = null;
-        toast('Transaction updated', 'success');
+    window.saveAllBulkEditedTx = async function() {
+      const rowEls = document.querySelectorAll('#txTableBody tr[data-tx-id]');
+      if (!rowEls.length) {
+        toggleBulkEditTx(false);
+        return;
+      }
+
+      const updates = [];
+      for (const tr of rowEls) {
+        const numId = Number(tr.dataset.txId);
+        const orig = (state.transactions || []).find((t) => Number(t.id) === numId);
+        if (!orig) continue;
+
+        const txDate = $(`inTxDate_${numId}`)?.value || '';
+        const memberName = $(`inTxMember_${numId}`)?.value || '';
+        const entryType = $(`inTxType_${numId}`)?.value || 'Expense';
+        const poolVal = $(`inTxPool_${numId}`)?.value || '';
+        const category = $(`inTxCat_${numId}`)?.value || '';
+        const amountMmk = Number($(`inTxAmt_${numId}`)?.value || 0);
+        const paymentMethod = $(`inTxPay_${numId}`)?.value || 'Cash';
+        const notes = ($(`inTxNote_${numId}`)?.value || '').trim();
+
+        if (!txDate) { toast(`Row #${numId}: Date is required`, 'error'); return; }
+        if (!(amountMmk > 0)) { toast(`Row #${numId}: Amount must be greater than 0`, 'error'); return; }
+
+        const origDate = normalizeIsoDate(orig.tx_date) || orig.tx_date || '';
+        const origPoolStr = orig.pool_id ? String(orig.pool_id) : '';
+        const isChanged =
+          txDate !== origDate ||
+          memberName !== String(orig.member_name || '') ||
+          entryType !== String(orig.entry_type || 'Expense') ||
+          poolVal !== origPoolStr ||
+          category !== String(orig.category || '') ||
+          amountMmk !== Number(orig.amount_mmk || 0) ||
+          paymentMethod !== String(orig.payment_method || 'Cash') ||
+          notes !== String(orig.notes || '').trim();
+
+        if (isChanged) {
+          updates.push({
+            id: numId,
+            payload: {
+              tx_date: txDate,
+              member_name: memberName,
+              entry_type: entryType,
+              category,
+              amount_mmk: amountMmk,
+              payment_method: paymentMethod,
+              notes,
+              pool_id: poolVal ? Number(poolVal) : null
+            }
+          });
+        }
+      }
+
+      if (!updates.length) {
+        toast('ပြင်ဆင်ထားသော အချက်အလက် မရှိပါ။', 'info');
+        toggleBulkEditTx(false);
+        return;
+      }
+
+      const saveBtn = $('bulkSaveTxBtn');
+      const cancelBtn = $('bulkCancelTxBtn');
+      if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = `Saving (${updates.length})...`; }
+      if (cancelBtn) cancelBtn.disabled = true;
+
+      let okCount = 0;
+      let failCount = 0;
+      const encWs = encodeURIComponent(state.wsId);
+
+      for (const item of updates) {
+        try {
+          await apiFetch(`/api/workspaces/${encWs}/transactions/${item.id}`, {
+            method: 'PATCH',
+            body: JSON.stringify(item.payload)
+          });
+          okCount++;
+        } catch {
+          failCount++;
+        }
+      }
+
+      if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = 'Save All'; }
+      if (cancelBtn) cancelBtn.disabled = false;
+
+      if (failCount === 0) {
+        isBulkEditingTx = false;
+        syncBulkTxButtons();
+        toast(`${okCount} transaction(s) updated successfully`, 'success');
         await loadWorkspaceDetails();
-      } catch (err) {
-        if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = 'Save'; }
-        toast(err.message, 'error');
+      } else {
+        toast(`Saved ${okCount}, failed ${failCount}. Please check and retry.`, 'error');
+        await loadWorkspaceDetails();
       }
     };
 
     function renderTransactions() {
       syncTransactionFilterOptions();
+      syncBulkTxButtons();
       const cur = state.settings?.currency || 'MMK';
       const s = state.settings || {};
       const members = Array.isArray(s.members) && s.members.length ? s.members : [state.user?.display_name || 'Member'];
@@ -5780,11 +5864,10 @@ input[type="date"]::-webkit-date-and-time-value {
         ? rows.map((r) => {
             const rowId = Number(r.id);
             const isChecked = selectedTxIds.has(rowId);
-            const isEditing = inlineEditingTxId === rowId;
             const displayDate = normalizeIsoDate(r.tx_date) || r.tx_date || '';
-            if (isEditing) {
+            if (isBulkEditingTx) {
               return `
-                <tr class="is-editing-row" onkeydown="if(event.key==='Enter'){event.preventDefault();saveInlineEditTx(${rowId});}else if(event.key==='Escape'){event.preventDefault();cancelInlineEditTx();}">
+                <tr data-tx-id="${rowId}" class="is-editing-row" onkeydown="if(event.key==='Escape'){event.preventDefault();toggleBulkEditTx(false);}">
                   <td><input type="checkbox" class="tx-row-cb" ${isChecked ? 'checked' : ''} onchange="toggleSelectTx(${rowId}, this.checked)" /></td>
                   <td class="tx-edit-cell"><input type="date" id="inTxDate_${rowId}" class="inline-tx-input" value="${escapeHtml(displayDate)}" /></td>
                   <td class="tx-edit-cell"><select id="inTxMember_${rowId}" class="inline-tx-input">${buildInlineOptions(members, r.member_name, state.user?.display_name || 'Member')}</select></td>
@@ -5795,12 +5878,12 @@ input[type="date"]::-webkit-date-and-time-value {
                   <td class="tx-edit-cell"><select id="inTxPay_${rowId}" class="inline-tx-input">${buildInlineOptions(payments, r.payment_method || 'Cash', 'Cash')}</select></td>
                   <td class="tx-edit-cell"><input type="text" id="inTxNote_${rowId}" class="inline-tx-input" value="${escapeHtml(r.notes || '')}" placeholder="Notes" /></td>
                   <td>${r.receipt_key ? `<button type="button" class="small view-receipt-btn" data-receipt-key="${escapeHtml(r.receipt_key)}">View</button>` : '-'}</td>
-                  <td class="tx-edit-cell"><div class="row-actions"><button type="button" class="small primary" id="inTxSaveBtn_${rowId}" onclick="saveInlineEditTx(${rowId})">Save</button><button type="button" class="small" onclick="cancelInlineEditTx()">Cancel</button></div></td>
+                  <td><button type="button" class="small danger" onclick="deleteTx(${rowId})">Delete</button></td>
                 </tr>
               `;
             }
             return `
-              <tr>
+              <tr data-tx-id="${rowId}">
                 <td><input type="checkbox" class="tx-row-cb" ${isChecked ? 'checked' : ''} onchange="toggleSelectTx(${rowId}, this.checked)" /></td>
                 <td>${escapeHtml(displayDate)}</td>
                 <td>${escapeHtml(r.member_name)}</td>
@@ -5811,7 +5894,7 @@ input[type="date"]::-webkit-date-and-time-value {
                 <td>${escapeHtml(r.payment_method || '-')}</td>
                 <td>${escapeHtml(r.notes || '-')}</td>
                 <td>${r.receipt_key ? `<button type="button" class="small view-receipt-btn" data-receipt-key="${escapeHtml(r.receipt_key)}">View</button>` : '-'}</td>
-                <td><div class="row-actions"><button type="button" class="small" onclick="startEditTx(${rowId})">Edit</button><button type="button" class="small danger" onclick="deleteTx(${rowId})">Delete</button></div></td>
+                <td><button type="button" class="small danger" onclick="deleteTx(${rowId})">Delete</button></td>
               </tr>
             `;
           }).join('')
@@ -6366,7 +6449,7 @@ input[type="date"]::-webkit-date-and-time-value {
 
     $('workspaceSelect').addEventListener('change', async (e) => {
       state.wsId = e.target.value; localStorage.setItem(STORAGE_KEYS.wsId, state.wsId);
-      selectedTxIds.clear(); dirtyPoolIds.clear(); isPoolBulkEditMode = false; closeDashboardDrilldown();
+      selectedTxIds.clear(); dirtyPoolIds.clear(); isPoolBulkEditMode = false; isBulkEditingTx = false; closeDashboardDrilldown();
       try { await loadWorkspaceDetails(); } catch (err) { toast(err.message, 'error'); }
     });
 
@@ -6374,7 +6457,7 @@ input[type="date"]::-webkit-date-and-time-value {
       state.month = e.target.value || new Date().toISOString().slice(0, 7);
       const todayIso = new Date().toISOString().slice(0, 10);
       state.anchorDate = todayIso.startsWith(state.month) ? todayIso : `${state.month}-01`;
-      selectedTxIds.clear(); dirtyPoolIds.clear(); isPoolBulkEditMode = false; closeDashboardDrilldown();
+      selectedTxIds.clear(); dirtyPoolIds.clear(); isPoolBulkEditMode = false; isBulkEditingTx = false; closeDashboardDrilldown();
       try { await loadWorkspaceDetails(); } catch (err) { toast(err.message, 'error'); }
     });
 
