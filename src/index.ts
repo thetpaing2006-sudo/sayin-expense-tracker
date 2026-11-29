@@ -1095,18 +1095,24 @@ app.post('/api/workspaces/:wsId/transactions', async (c) => {
     }
 
     await ensureBudgetPoolSchema(c.env.family_expense_portal_db)
-    const body = await c.req.parseBody()
+
+    const contentType = c.req.header('content-type') || ''
+    const isJson = contentType.includes('application/json')
+    const body: Record<string, any> = isJson
+      ? await c.req.json().catch(() => ({}))
+      : await c.req.parseBody().catch(() => ({}))
+
     const txDate = String(body.tx_date || '').trim()
     const txMonth = txDate.slice(0, 7)
     const memberName = String(body.member_name || '').trim()
     const entryType = String(body.entry_type || 'Expense').trim()
     const category = String(body.category || '').trim()
-    const amountMmk = Number(body.amount_mmk || 0)
+    const amountMmk = Number(String(body.amount_mmk ?? 0).replace(/,/g, ''))
     const paymentMethod = String(body.payment_method || 'Cash').trim()
     const notes = body.notes ? String(body.notes).trim() : null
 
     let poolId: number | null = null
-    if (body.pool_id && String(body.pool_id).trim() !== '') {
+    if (body.pool_id !== undefined && body.pool_id !== null && String(body.pool_id).trim() !== '') {
       const candidatePoolId = Number(body.pool_id)
       if (Number.isFinite(candidatePoolId) && candidatePoolId > 0) {
         const poolRow = await c.env.family_expense_portal_db
@@ -1119,25 +1125,12 @@ app.post('/api/workspaces/:wsId/transactions', async (c) => {
       }
     }
 
-   if (!txDate || !/^\d{4}-\d{2}-\d{2}$/.test(txDate) || !memberName || !category || !(amountMmk > 0)) {
-  return c.json(
-    {
-      error: 'Invalid input fields',
-      debug: {
-        txDate,
-        memberName,
-        category,
-        amountMmk,
-        bodyType: typeof body,
-        rawKeys: body && typeof body === 'object' ? Object.keys(body) : [],
-      },
-    },
-    400
-  )
-}
+    if (!txDate || !/^\d{4}-\d{2}-\d{2}$/.test(txDate) || !memberName || !category || !(amountMmk > 0)) {
+      return c.json({ error: 'Invalid input fields' }, 400)
+    }
 
     let receiptKey: string | null = null
-    const file = body.receipt
+    const file = !isJson ? body.receipt : null
     if (file && typeof file === 'object' && 'arrayBuffer' in file && Number((file as File).size || 0) > 0) {
       const f = file as File
       const ext = (f.name || 'jpg').split('.').pop() || 'jpg'
@@ -1150,10 +1143,10 @@ app.post('/api/workspaces/:wsId/transactions', async (c) => {
     const result = await c.env.family_expense_portal_db
       .prepare(
         `INSERT INTO transactions
-         (workspace_id, user_id, tx_date, member_name, entry_type, category, amount_mmk, payment_method, notes, receipt_key, pool_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         (workspace_id, user_id, tx_date, tx_month, member_name, entry_type, category, amount_mmk, payment_method, notes, receipt_key, pool_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .bind(wsId, user.id, txDate, memberName, entryType, category, amountMmk, paymentMethod, notes, receiptKey, poolId)
+      .bind(wsId, user.id, txDate, txMonth, memberName, entryType, category, amountMmk, paymentMethod, notes, receiptKey, poolId)
       .run()
 
     return c.json({ success: true, id: result.meta.last_row_id, receipt_key: receiptKey, pool_id: poolId }, 201)
