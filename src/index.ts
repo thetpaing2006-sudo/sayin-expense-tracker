@@ -117,12 +117,33 @@ async function ensureBudgetPoolSchema(db: D1Database) {
     .run()
 
   try {
+    await db.prepare('ALTER TABLE categories ADD COLUMN default_pool_id INTEGER').run()
+  } catch {
+    // Column already exists
+  }
+
+  try {
     await db.prepare('ALTER TABLE transactions ADD COLUMN pool_id INTEGER').run()
   } catch {
     // Column already exists
   }
 
   poolSchemaReady = true
+}
+
+async function resolveValidDefaultPoolId(db: D1Database, wsId: string, rawPoolId: unknown): Promise<number | null> {
+  if (rawPoolId === undefined || rawPoolId === null || String(rawPoolId).trim() === '') {
+    return null
+  }
+  const candidateId = Number(rawPoolId)
+  if (!Number.isFinite(candidateId) || candidateId <= 0) {
+    return null
+  }
+  const poolRow = await db
+    .prepare('SELECT id FROM budget_pools WHERE id = ? AND workspace_id = ? AND is_active = 1')
+    .bind(candidateId, wsId)
+    .first<{ id: number }>()
+  return poolRow ? Number(poolRow.id) : null
 }
 
 async function seedDefaultPoolsForWorkspace(db: D1Database, wsId: string, userId: number) {
@@ -994,13 +1015,36 @@ app.get('/api/workspaces/:wsId/categories', async (c) => {
   const wsId = c.req.param('wsId')
   if (!(await hasWorkspaceAccess(c.env.family_expense_portal_db, wsId, user))) return c.json({ error: 'Forbidden' }, 403)
 
+  await ensureBudgetPoolSchema(c.env.family_expense_portal_db)
   const entryType = c.req.query('entry_type')
   const includeInactive = c.req.query('include_inactive') === '1'
-  let query = 'SELECT * FROM categories WHERE workspace_id = ?'
+
+  let query = `
+    SELECT
+      c.id,
+      c.workspace_id,
+      c.user_id,
+      c.name,
+      c.entry_type,
+      c.is_active,
+      c.created_at,
+      CASE WHEN p.id IS NOT NULL THEN c.default_pool_id ELSE NULL END AS default_pool_id,
+      p.pool_name AS default_pool_name,
+      p.color_tag AS default_pool_color
+    FROM categories c
+    LEFT JOIN budget_pools p
+      ON p.id = c.default_pool_id
+      AND p.workspace_id = c.workspace_id
+      AND p.is_active = 1
+    WHERE c.workspace_id = ?
+  `
   const params: string[] = [wsId]
-  if (!includeInactive) query += ' AND is_active = 1'
-  if (entryType) { query += ' AND entry_type = ?'; params.push(entryType) }
-  query += ' ORDER BY entry_type ASC, name ASC'
+  if (!includeInactive) query += ' AND c.is_active = 1'
+  if (entryType) {
+    query += ' AND c.entry_type = ?'
+    params.push(entryType)
+  }
+  query += ' ORDER BY c.entry_type ASC, c.name ASC'
 
   const { results } = await c.env.family_expense_portal_db.prepare(query).bind(...params).all()
   return c.json({ data: results })
@@ -1011,6 +1055,7 @@ app.post('/api/workspaces/:wsId/categories', async (c) => {
   const wsId = c.req.param('wsId')
   if (!(await hasWorkspaceAccess(c.env.family_expense_portal_db, wsId, user))) return c.json({ error: 'Forbidden' }, 403)
 
+  await ensureBudgetPoolSchema(c.env.family_expense_portal_db)
   const body = await c.req.json().catch(() => ({}))
   const name = String(body.name || '').trim()
   const entryType = String(body.entry_type || 'Expense').trim()
@@ -1018,18 +1063,31 @@ app.post('/api/workspaces/:wsId/categories', async (c) => {
     return c.json({ error: 'Valid name and entry_type are required' }, 400)
   }
 
+  const hasPoolField = body.default_pool_id !== undefined
+  const defaultPoolId = hasPoolField
+    ? await resolveValidDefaultPoolId(c.env.family_expense_portal_db, wsId, body.default_pool_id)
+    : null
+
   await c.env.family_expense_portal_db
     .prepare(
-      `INSERT INTO categories (workspace_id, user_id, name, entry_type, is_active)
-       VALUES (?, ?, ?, ?, 1)
+      `INSERT INTO categories (workspace_id, user_id, name, entry_type, is_active, default_pool_id)
+       VALUES (?, ?, ?, ?, 1, ?)
        ON CONFLICT(workspace_id, name, entry_type)
-       DO UPDATE SET is_active = 1`
+       DO UPDATE SET
+         is_active = 1,
+         default_pool_id = CASE WHEN ? = 1 THEN excluded.default_pool_id ELSE categories.default_pool_id END`
     )
-    .bind(wsId, user.id, name, entryType)
+    .bind(wsId, user.id, name, entryType, defaultPoolId, hasPoolField ? 1 : 0)
     .run()
 
   const row = await c.env.family_expense_portal_db
-    .prepare('SELECT * FROM categories WHERE workspace_id = ? AND name = ? AND entry_type = ?')
+    .prepare(
+      `SELECT c.*, p.pool_name AS default_pool_name, p.color_tag AS default_pool_color
+       FROM categories c
+       LEFT JOIN budget_pools p
+         ON p.id = c.default_pool_id AND p.workspace_id = c.workspace_id AND p.is_active = 1
+       WHERE c.workspace_id = ? AND c.name = ? AND c.entry_type = ?`
+    )
     .bind(wsId, name, entryType)
     .first()
   return c.json({ success: true, data: row }, 201)
@@ -1042,24 +1100,42 @@ app.patch('/api/workspaces/:wsId/categories/:id', async (c) => {
   if (!(await hasWorkspaceAccess(c.env.family_expense_portal_db, wsId, user))) return c.json({ error: 'Forbidden' }, 403)
   if (!id) return c.json({ error: 'Invalid category id' }, 400)
 
+  await ensureBudgetPoolSchema(c.env.family_expense_portal_db)
   const existing = await c.env.family_expense_portal_db
     .prepare('SELECT * FROM categories WHERE id = ? AND workspace_id = ?')
     .bind(id, wsId)
-    .first<{ id: number; name: string; entry_type: string; is_active: number }>()
+    .first<{ id: number; name: string; entry_type: string; is_active: number; default_pool_id: number | null }>()
   if (!existing) return c.json({ error: 'Category not found' }, 404)
 
   const body = await c.req.json().catch(() => ({}))
   const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim() : existing.name
-  const entryType = typeof body.entry_type === 'string' && ['Income', 'Expense', 'Saving'].includes(body.entry_type) ? body.entry_type : existing.entry_type
+  const entryType =
+    typeof body.entry_type === 'string' && ['Income', 'Expense', 'Saving'].includes(body.entry_type)
+      ? body.entry_type
+      : existing.entry_type
   const isActive = typeof body.is_active === 'number' ? (body.is_active ? 1 : 0) : existing.is_active
+  const defaultPoolId =
+    body.default_pool_id !== undefined
+      ? await resolveValidDefaultPoolId(c.env.family_expense_portal_db, wsId, body.default_pool_id)
+      : existing.default_pool_id
 
   await c.env.family_expense_portal_db
-    .prepare('UPDATE categories SET name = ?, entry_type = ?, is_active = ? WHERE id = ? AND workspace_id = ?')
-    .bind(name, entryType, isActive, id, wsId)
+    .prepare(
+      `UPDATE categories
+       SET name = ?, entry_type = ?, is_active = ?, default_pool_id = ?
+       WHERE id = ? AND workspace_id = ?`
+    )
+    .bind(name, entryType, isActive, defaultPoolId, id, wsId)
     .run()
 
   const updated = await c.env.family_expense_portal_db
-    .prepare('SELECT * FROM categories WHERE id = ? AND workspace_id = ?')
+    .prepare(
+      `SELECT c.*, p.pool_name AS default_pool_name, p.color_tag AS default_pool_color
+       FROM categories c
+       LEFT JOIN budget_pools p
+         ON p.id = c.default_pool_id AND p.workspace_id = c.workspace_id AND p.is_active = 1
+       WHERE c.id = ? AND c.workspace_id = ?`
+    )
     .bind(id, wsId)
     .first()
   return c.json({ success: true, data: updated })
@@ -1113,15 +1189,23 @@ app.post('/api/workspaces/:wsId/transactions', async (c) => {
 
     let poolId: number | null = null
     if (body.pool_id !== undefined && body.pool_id !== null && String(body.pool_id).trim() !== '') {
-      const candidatePoolId = Number(body.pool_id)
-      if (Number.isFinite(candidatePoolId) && candidatePoolId > 0) {
-        const poolRow = await c.env.family_expense_portal_db
-          .prepare('SELECT id FROM budget_pools WHERE id = ? AND workspace_id = ?')
-          .bind(candidatePoolId, wsId)
-          .first<{ id: number }>()
-        if (poolRow) {
-          poolId = Number(poolRow.id)
-        }
+      poolId = await resolveValidDefaultPoolId(c.env.family_expense_portal_db, wsId, body.pool_id)
+    } else if (category) {
+      const catRow = await c.env.family_expense_portal_db
+        .prepare(
+          `SELECT c.default_pool_id
+           FROM categories c
+           JOIN budget_pools p
+             ON p.id = c.default_pool_id
+             AND p.workspace_id = c.workspace_id
+             AND p.is_active = 1
+           WHERE c.workspace_id = ? AND c.name = ? AND c.entry_type = ? AND c.is_active = 1
+           LIMIT 1`
+        )
+        .bind(wsId, category, entryType)
+        .first<{ default_pool_id: number | null }>()
+      if (catRow?.default_pool_id) {
+        poolId = Number(catRow.default_pool_id)
       }
     }
 
