@@ -5593,7 +5593,16 @@ input[type="date"]::-webkit-date-and-time-value {
         if (txDateVal) state.anchorDate = txDateVal;
         if (txMonth && txMonth !== state.month) { state.month = txMonth; if ($('monthFilter')) $('monthFilter').value = state.month; }
         closeTxModal(false); await loadWorkspaceDetails();
-        setTimeout(() => { window.scrollTo(0, 0); document.documentElement.scrollLeft = 0; document.body.scrollLeft = 0; }, 100);
+        setTimeout(() => {
+          window.scrollTo(0, 0);
+          document.documentElement.scrollLeft = 0;
+          document.body.scrollLeft = 0;
+          document.body.style.transform = 'translateZ(0)';
+          requestAnimationFrame(() => {
+            document.body.style.transform = '';
+            window.scrollTo(0, 0);
+          });
+        }, 150);
       } catch (err) { toast(err.message, 'error'); }
       finally { btn.disabled = false; }
     });
