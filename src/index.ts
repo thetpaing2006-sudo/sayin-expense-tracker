@@ -784,6 +784,31 @@ app.patch('/api/workspaces/:wsId/settings', async (c) => {
   return c.json({ success: true, data: updated })
 })
 
+app.get('/api/workspaces/:wsId/pool-ledger', async (c) => {
+  const user = c.get('user')
+  const wsId = String(c.req.param('wsId') || '').trim()
+  const month = String(c.req.query('month') || '').trim()
+
+  if (!wsId) {
+    return c.json({ error: 'Workspace ID is required' }, 400)
+  }
+
+  if (!(await hasWorkspaceAccess(c.env.family_expense_portal_db, wsId, user))) {
+    return c.json({ error: 'Forbidden' }, 403)
+  }
+
+  await ensureBudgetPoolSchema(c.env.family_expense_portal_db)
+
+  return c.json({
+    data: {
+      workspace_id: wsId,
+      month,
+      rollovers: {},
+      adjustments: [],
+    },
+  })
+})
+
 // Budget Pools Endpoints
 app.get('/api/workspaces/:wsId/pools', async (c) => {
   const user = c.get('user')
@@ -880,7 +905,6 @@ app.patch('/api/workspaces/:wsId/pools/:poolId', async (c) => {
     const monthAlloc = Number(body.month_allocated_amount)
 
     if (month && monthAlloc >= 0) {
-      // အကယ်၍ monthAlloc က defaultAmount နဲ့ အတူတူပဲဆိုရင် override မလိုတော့ဘဲ Default အတိုင်း ထားမယ်
       if (monthAlloc === defaultAmount) {
         await c.env.family_expense_portal_db
           .prepare('DELETE FROM budget_pool_overrides WHERE workspace_id = ? AND pool_id = ? AND tx_month = ?')
