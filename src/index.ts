@@ -1119,9 +1119,22 @@ app.post('/api/workspaces/:wsId/transactions', async (c) => {
       }
     }
 
-    if (!txDate || !/^\d{4}-\d{2}-\d{2}$/.test(txDate) || !memberName || !category || !(amountMmk > 0)) {
-      return c.json({ error: 'Invalid input fields' }, 400)
-    }
+   if (!txDate || !/^\d{4}-\d{2}-\d{2}$/.test(txDate) || !memberName || !category || !(amountMmk > 0)) {
+  return c.json(
+    {
+      error: 'Invalid input fields',
+      debug: {
+        txDate,
+        memberName,
+        category,
+        amountMmk,
+        bodyType: typeof body,
+        rawKeys: body && typeof body === 'object' ? Object.keys(body) : [],
+      },
+    },
+    400
+  )
+}
 
     let receiptKey: string | null = null
     const file = body.receipt
