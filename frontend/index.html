@@ -5625,6 +5625,8 @@ body {
           }
           toast('Transaction saved', 'success');
         }
+        window.scrollTo(0, window.scrollY);
+        document.documentElement.scrollLeft = 0;
         if (txDateVal) state.anchorDate = txDateVal;
         if (txMonth && txMonth !== state.month) { state.month = txMonth; if ($('monthFilter')) $('monthFilter').value = state.month; }
         closeTxModal(false); await loadWorkspaceDetails();
