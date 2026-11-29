@@ -1246,6 +1246,30 @@ input[type="date"]::-webkit-date-and-time-value {
         gap: 4px;
         min-width: 0;
       }
+      .tx-filter-field input[type="date"],
+.tx-filter-field select {
+  width: 100%;
+  height: 44px !important;
+  min-height: 44px !important;
+  max-height: 44px !important;
+  padding: 0 10px !important;
+  box-sizing: border-box;
+  line-height: 42px;
+  font-size: 14px;
+}
+
+.tx-filter-field input[type="date"]::-webkit-datetime-edit,
+.tx-filter-field input[type="date"]::-webkit-datetime-edit-fields-wrapper {
+  display: inline-flex;
+  align-items: center;
+  height: 100%;
+  padding: 0;
+  line-height: normal;
+}
+
+.tx-filter-field input[type="date"]::-webkit-date-and-fields-wrapper {
+  padding: 0;
+}
       .tx-filter-field label {
         font-size: 11px;
         font-weight: 600;
