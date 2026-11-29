@@ -1587,7 +1587,43 @@ input[type="date"]::-webkit-date-and-time-value {
         padding: 8px;
       }
     }
-
+/* ================= INLINE CARD LIST PANEL (ALL TABS) ================= */
+    .kpi[data-inline-card] {
+      cursor: pointer;
+      transition: transform 0.14s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+    .kpi[data-inline-card]:hover {
+      transform: translateY(-2px);
+      border-color: rgba(34, 211, 238, 0.72);
+    }
+    .kpi.is-expanded,
+    .pool-card.is-expanded {
+      border-color: var(--aqua) !important;
+      box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.28), 0 12px 28px rgba(2, 8, 20, 0.48) !important;
+    }
+    .inline-card-panel {
+      grid-column: 1 / -1;
+      background: linear-gradient(165deg, rgba(13, 25, 48, 0.96) 0%, rgba(7, 15, 30, 0.98) 100%);
+      border: 1px solid rgba(34, 211, 238, 0.58);
+      border-radius: 14px;
+      padding: 14px 16px;
+      margin-top: 2px;
+      box-shadow: 0 14px 30px rgba(2, 8, 20, 0.48);
+    }
+    [data-theme="light"] .inline-card-panel {
+      background: #ffffff;
+      border-color: rgba(2, 132, 199, 0.48);
+      color: #0f172a;
+      box-shadow: 0 10px 24px rgba(15, 23, 42, 0.12);
+    }
+    .inline-card-panel-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
   </style>
 </head>
 <body>
@@ -6502,7 +6538,324 @@ input[type="date"]::-webkit-date-and-time-value {
         if (key) openChartInspector(key);
       });
     });
+/* ================= UNIVERSAL INLINE CARD LIST CONTROLLER ================= */
+    (function initUniversalCardInlinePanels() {
+      const expandedMap = new Map(); // gridKey -> activeCardKey
 
+      function getHomeOrMonthTx() {
+        return Array.isArray(state.transactions) ? state.transactions : [];
+      }
+
+      function getDashPeriodTx() {
+        const vm = typeof buildActiveDashboardViewModel === 'function'
+          ? buildActiveDashboardViewModel()
+          : { txList: getHomeOrMonthTx(), periodLabel: state.month };
+        return {
+          txList: Array.isArray(vm.txList) ? vm.txList : getHomeOrMonthTx(),
+          periodLabel: vm.periodLabel || state.month
+        };
+      }
+
+      function buildTxTableHtml(rows, cur, emptyMsg) {
+        if (!rows || !rows.length) {
+          return `<tr><td colspan="8" class="muted">${escapeHtml(emptyMsg || 'စာရင်းမှတ်တမ်း မရှိသေးပါ။')}</td></tr>`;
+        }
+        return rows.map((r) => `
+          <tr>
+            <td>${escapeHtml(normalizeIsoDate(r.tx_date) || r.tx_date || '-')}</td>
+            <td>${escapeHtml(r.member_name || '-')}</td>
+            <td><span class="pill ${escapeHtml(r.entry_type)}">${escapeHtml(r.entry_type)}</span></td>
+            <td>${r.pool_name ? `<span class="pill Pool">${escapeHtml(r.pool_name)}</span>` : '<span class="muted">General</span>'}</td>
+            <td>${escapeHtml(r.category || '-')}</td>
+            <td><strong>${fmtNum(r.amount_mmk)}</strong> ${escapeHtml(cur)}</td>
+            <td>${escapeHtml(r.payment_method || '-')}</td>
+            <td>${escapeHtml(r.notes || '-')}</td>
+          </tr>
+        `).join('');
+      }
+
+      function buildPoolSummaryTableHtml(pools, cur) {
+        if (!pools || !pools.length) {
+          return '<tr><td colspan="6" class="muted">Budget Pool မရှိသေးပါ။</td></tr>';
+        }
+        return pools.map((p) => {
+          const rem = Number(p.remaining_balance || 0);
+          const remCls = rem < 0 ? 'rem-over' : Number(p.utilization_pct || 0) >= 80 ? 'rem-warn' : 'rem-ok';
+          return `
+            <tr>
+              <td><span class="pool-dot" style="background:${escapeHtml(p.color_tag || '#22d3ee')};display:inline-block;margin-right:6px;"></span><strong>${escapeHtml(p.pool_name)}</strong></td>
+              <td>${fmtNum(p.available_budget)} ${escapeHtml(cur)}</td>
+              <td>${fmtNum(p.spent_amount)} ${escapeHtml(cur)}</td>
+              <td><strong class="${remCls}">${fmtNum(rem)} ${escapeHtml(cur)}</strong></td>
+              <td>${escapeHtml(p.utilization_pct ?? 0)}%</td>
+              <td><span class="pill ${rem < 0 ? 'Expense' : 'Income'}">${rem < 0 ? 'Over Budget' : 'Active'}</span></td>
+            </tr>
+          `;
+        }).join('');
+      }
+
+      function resolveCardPanelData(cardKey) {
+        const cur = state.settings?.currency || 'MMK';
+        const monthPools = typeof getNormalizedPoolsForMonth === 'function'
+          ? getNormalizedPoolsForMonth()
+          : (state.pools || []);
+
+        // 1. HOME TAB KPI CARDS
+        if (cardKey === 'home:income') {
+          const rows = getHomeOrMonthTx().filter((t) => t.entry_type === 'Income');
+          const sum = rows.reduce((a, b) => a + Number(b.amount_mmk || 0), 0);
+          return { title: `Income List (${state.month})`, meta: `${rows.length} items · Total: ${fmtNum(sum)} ${cur}`, mode: 'tx', rows, cur, txType: 'Income' };
+        }
+        if (cardKey === 'home:expense') {
+          const rows = getHomeOrMonthTx().filter((t) => t.entry_type === 'Expense');
+          const sum = rows.reduce((a, b) => a + Number(b.amount_mmk || 0), 0);
+          return { title: `Expense List (${state.month})`, meta: `${rows.length} items · Total: ${fmtNum(sum)} ${cur}`, mode: 'tx', rows, cur, txType: 'Expense' };
+        }
+        if (cardKey === 'home:poolRem') {
+          const remSum = monthPools.reduce((a, p) => a + Number(p.remaining_balance || 0), 0);
+          return { title: `Budget Pools Remaining (${state.month})`, meta: `${monthPools.length} pools · Remaining: ${fmtNum(remSum)} ${cur}`, mode: 'pools', pools: monthPools, cur };
+        }
+        if (cardKey === 'home:net') {
+          const rows = getHomeOrMonthTx();
+          return { title: `All Transactions (${state.month})`, meta: `${rows.length} items`, mode: 'tx', rows, cur };
+        }
+
+        // 2. DASHBOARD TAB KPI CARDS
+        if (cardKey.startsWith('dash:')) {
+          const { txList, periodLabel } = getDashPeriodTx();
+          const vm = typeof buildActiveDashboardViewModel === 'function' ? buildActiveDashboardViewModel() : { pools: monthPools };
+          if (cardKey === 'dash:income') {
+            const rows = txList.filter((t) => t.entry_type === 'Income');
+            const sum = rows.reduce((a, b) => a + Number(b.amount_mmk || 0), 0);
+            return { title: `Total Income (${periodLabel})`, meta: `${rows.length} items · ${fmtNum(sum)} ${cur}`, mode: 'tx', rows, cur, txType: 'Income' };
+          }
+          if (cardKey === 'dash:poolAlloc') {
+            const pools = vm.pools || monthPools;
+            const sum = pools.reduce((a, p) => a + Number(p.available_budget || 0), 0);
+            return { title: `Allocated Budget Pools (${periodLabel})`, meta: `${pools.length} pools · Total Budget: ${fmtNum(sum)} ${cur}`, mode: 'pools', pools, cur };
+          }
+          if (cardKey === 'dash:expense') {
+            const rows = txList.filter((t) => t.entry_type === 'Expense');
+            const sum = rows.reduce((a, b) => a + Number(b.amount_mmk || 0), 0);
+            return { title: `Total Expense (${periodLabel})`, meta: `${rows.length} items · ${fmtNum(sum)} ${cur}`, mode: 'tx', rows, cur, txType: 'Expense' };
+          }
+          if (cardKey === 'dash:poolRem') {
+            const pools = vm.pools || monthPools;
+            const rem = pools.reduce((a, p) => a + Number(p.remaining_balance || 0), 0);
+            return { title: `Remaining Pool Balances (${periodLabel})`, meta: `${pools.length} pools · Remaining: ${fmtNum(rem)} ${cur}`, mode: 'pools', pools, cur };
+          }
+          if (cardKey === 'dash:net') {
+            return { title: `All Period Transactions (${periodLabel})`, meta: `${txList.length} records`, mode: 'tx', rows: txList, cur };
+          }
+        }
+
+        // 3. DASHBOARD INDIVIDUAL POOL CARD
+        if (cardKey.startsWith('pool:')) {
+          const poolId = Number(cardKey.slice(5));
+          const { txList, periodLabel } = getDashPeriodTx();
+          const poolObj = monthPools.find((p) => Number(p.id) === poolId);
+          const poolName = poolObj?.pool_name || `Pool #${poolId}`;
+          const rows = txList.filter((t) => {
+            const sameId = t.pool_id !== null && t.pool_id !== undefined && String(t.pool_id).trim() !== '' && Number(t.pool_id) === poolId;
+            const sameName = String(t.pool_name || '').trim().toLowerCase() === poolName.trim().toLowerCase();
+            return sameId || sameName;
+          });
+          const sum = rows.reduce((a, b) => a + Number(b.amount_mmk || 0), 0);
+          return { title: `${poolName} — Transactions (${periodLabel})`, meta: `${rows.length} items · Total: ${fmtNum(sum)} ${cur}`, mode: 'tx', rows, cur, poolId };
+        }
+
+        // 4. POOL MANAGEMENT KPI CARDS
+        if (cardKey.startsWith('poolmgr:')) {
+          if (cardKey === 'poolmgr:budget' || cardKey === 'poolmgr:remaining') {
+            return { title: `Active Budget Pools (${state.month})`, meta: `${monthPools.length} pools`, mode: 'pools', pools: monthPools, cur };
+          }
+          if (cardKey === 'poolmgr:spent') {
+            const rows = getHomeOrMonthTx().filter((t) => t.entry_type === 'Expense' && t.pool_id !== null && t.pool_id !== undefined && String(t.pool_id).trim() !== '');
+            const sum = rows.reduce((a, b) => a + Number(b.amount_mmk || 0), 0);
+            return { title: `All Pool Expense Transactions (${state.month})`, meta: `${rows.length} items · Total: ${fmtNum(sum)} ${cur}`, mode: 'tx', rows, cur, txType: 'Expense' };
+          }
+        }
+        return null;
+      }
+
+      function renderInlinePanelForGrid(gridEl, gridKey) {
+        if (!gridEl) return;
+        gridEl.querySelectorAll('.inline-card-panel').forEach((el) => el.remove());
+        const activeKey = expandedMap.get(gridKey) || null;
+
+        gridEl.querySelectorAll('[data-inline-card]').forEach((card) => {
+          const isOpen = card.dataset.inlineCard === activeKey;
+          card.classList.toggle('is-expanded', isOpen);
+          card.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+        });
+
+        if (!activeKey) return;
+        const info = resolveCardPanelData(activeKey);
+        if (!info) return;
+
+        const panel = document.createElement('div');
+        panel.className = 'inline-card-panel';
+
+        const tableHtml = info.mode === 'pools'
+          ? `<table>
+               <thead>
+                 <tr>
+                   <th>Budget Pool</th>
+                   <th>Available Budget</th>
+                   <th>Spent</th>
+                   <th>Remaining</th>
+                   <th>Used %</th>
+                   <th>Status</th>
+                 </tr>
+               </thead>
+               <tbody>${buildPoolSummaryTableHtml(info.pools, info.cur)}</tbody>
+             </table>`
+          : `<table>
+               <thead>
+                 <tr>
+                   <th>Date</th>
+                   <th>Member</th>
+                   <th>Type</th>
+                   <th>Budget Pool</th>
+                   <th>Category</th>
+                   <th>Amount</th>
+                   <th>Payment</th>
+                   <th>Notes</th>
+                 </tr>
+               </thead>
+               <tbody>${buildTxTableHtml(info.rows, info.cur)}</tbody>
+             </table>`;
+
+        panel.innerHTML = `
+          <div class="inline-card-panel-head">
+            <div>
+              <strong style="font-size:14px;">${escapeHtml(info.title)}</strong>
+              <span class="muted" style="margin-left:8px;">${escapeHtml(info.meta)}</span>
+            </div>
+            <div class="inline-form" style="gap:6px;">
+              ${info.mode === 'tx' ? '<button type="button" class="small" data-inline-open-tx>Open in Transactions ↗</button>' : ''}
+              <button type="button" class="small danger" data-inline-close>Hide ✕</button>
+            </div>
+          </div>
+          <div class="table-wrap">${tableHtml}</div>
+        `;
+
+        panel.querySelector('[data-inline-close]')?.addEventListener('click', (e) => {
+          e.stopPropagation();
+          expandedMap.delete(gridKey);
+          renderInlinePanelForGrid(gridEl, gridKey);
+        });
+
+        panel.querySelector('[data-inline-open-tx]')?.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          await activateTab('transactions', true);
+          if ($('txTypeFilter')) $('txTypeFilter').value = info.txType || '';
+          if ($('txPoolFilter') && info.poolId) {
+            const v = `pool:${info.poolId}`;
+            if ([...$('txPoolFilter').options].some((o) => o.value === v)) $('txPoolFilter').value = v;
+          }
+          renderTransactions();
+        });
+
+        gridEl.appendChild(panel);
+      }
+
+      function bindInlineGrid(gridEl, gridKey, cardBindings) {
+        if (!gridEl) return;
+        cardBindings.forEach(({ el, key }) => {
+          if (!el) return;
+          el.dataset.inlineCard = key;
+          el.setAttribute('role', 'button');
+          el.setAttribute('tabindex', '0');
+          if (!el.dataset.inlineBound) {
+            el.dataset.inlineBound = '1';
+            const toggle = (e) => {
+              e.stopImmediatePropagation();
+              const next = expandedMap.get(gridKey) === key ? null : key;
+              if (next) expandedMap.set(gridKey, next);
+              else expandedMap.delete(gridKey);
+              renderInlinePanelForGrid(gridEl, gridKey);
+            };
+            el.addEventListener('click', toggle, true);
+            el.addEventListener('keydown', (e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                toggle(e);
+              }
+            }, true);
+          }
+        });
+        renderInlinePanelForGrid(gridEl, gridKey);
+      }
+
+      function bindAllCardGrids() {
+        // Home KPI Grid
+        const homeGrid = document.querySelector('#tab-home .kpi-grid');
+        if (homeGrid) {
+          const cards = [...homeGrid.querySelectorAll('.kpi')];
+          bindInlineGrid(homeGrid, 'home-kpi', [
+            { el: cards[0], key: 'home:income' },
+            { el: cards[1], key: 'home:expense' },
+            { el: cards[2], key: 'home:poolRem' },
+            { el: cards[3], key: 'home:net' }
+          ]);
+        }
+
+        // Dashboard KPI Grid
+        const dashGrid = document.querySelector('#tab-dashboard .kpi-grid');
+        if (dashGrid) {
+          const cards = [...dashGrid.querySelectorAll('.kpi')];
+          bindInlineGrid(dashGrid, 'dash-kpi', [
+            { el: cards[0], key: 'dash:income' },
+            { el: cards[1], key: 'dash:poolAlloc' },
+            { el: cards[2], key: 'dash:expense' },
+            { el: cards[3], key: 'dash:poolRem' },
+            { el: cards[4], key: 'dash:net' }
+          ]);
+        }
+
+        // Dashboard Budget Pool Cards Grid
+        const poolGrid = $('dashboardPoolCards');
+        if (poolGrid) {
+          const poolCards = [...poolGrid.querySelectorAll('.pool-card[data-pool-id]')].map((el) => ({
+            el,
+            key: `pool:${el.dataset.poolId}`
+          }));
+          bindInlineGrid(poolGrid, 'dash-pools', poolCards);
+        }
+
+        // Pool Management KPI Grid
+        const pmGrid = document.querySelector('#tab-workspace .kpi-grid');
+        if (pmGrid) {
+          const cards = [...pmGrid.querySelectorAll('.kpi')];
+          bindInlineGrid(pmGrid, 'poolmgr-kpi', [
+            { el: cards[0], key: 'poolmgr:budget' },
+            { el: cards[1], key: 'poolmgr:spent' },
+            { el: cards[2], key: 'poolmgr:remaining' }
+          ]);
+        }
+      }
+
+      // Hook into existing render functions so panels stay synced after data refresh
+      ['renderHomeSummary', 'renderDashboard', 'renderPoolManager'].forEach((fnName) => {
+        const orig = window[fnName];
+        if (typeof orig === 'function' && !orig.__inlineWrapped) {
+          const wrapped = function (...args) {
+            const res = orig.apply(this, args);
+            bindAllCardGrids();
+            return res;
+          };
+          wrapped.__inlineWrapped = true;
+          window[fnName] = wrapped;
+        }
+      });
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', bindAllCardGrids);
+      } else {
+        bindAllCardGrids();
+      }
+    })();
   </script>
 </body>
 </html>
