@@ -1475,6 +1475,36 @@ td {
   overflow-wrap: anywhere;
   word-break: break-word;
 }
+    /* iOS မှာ card / nav / badge row တွေ ညာဘက် ကျော်ထွက်ပြီး ညှပ်မသွားအောင် ထိန်းခြင်း */
+html,
+body,
+main,
+section,
+.card,
+[class*="card"] {
+  max-width: 100% !important;
+  box-sizing: border-box;
+}
+
+/* Flex / Grid child တွေ min-width ကြောင့် ကျယ်မထွက်အောင် ချုပ်ခြင်း */
+.card > *,
+[class*="card"] > *,
+nav,
+nav > *,
+header,
+header > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Badge / pill တွေ ညာဘက် ကျော်မထွက်အောင် */
+.badge,
+[class*="badge"],
+[class*="pill"],
+[class*="tag"] {
+  max-width: 100%;
+  flex-shrink: 0;
+}
   </style>
 </head>
 <body>
