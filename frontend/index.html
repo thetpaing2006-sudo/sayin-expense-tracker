@@ -2360,7 +2360,7 @@ input[type="date"]::-webkit-date-and-time-value {
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px;">
                   <span class="muted" id="cashPlanFormula">Income − Expense − Saving</span>
                   <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
-                    <button type="button" class="small" id="moveAllToSavingBtn">Move All to Saving Reserve</button>
+                    <button type="button" class="small" id="moveAllToSavingBtn" style="min-width:170px;">Move All to Saving Reserve</button>
                     <button type="button" class="small primary" id="saveCashPlanBtn">Save Surplus Plan</button>
                   </div>
                 </div>
@@ -3984,7 +3984,11 @@ input[type="date"]::-webkit-date-and-time-value {
       const currentPlan = getCashReservePlan(state.wsId, state.month);
       const opening = getCashReservePlan(state.wsId, getPreviousMonthStr(state.month)).carryForward;
       const reserveBalance = Math.max(0, Number(currentPlan.reserveBalance || 0));
-      const surplus = Math.max(0, Number(vm.totalIncome || 0) - Number(vm.totalExpense || 0) - Number(vm.totalSaving || 0));
+      // The auto-created Saving Reserve transaction is already represented by savingTransfer;
+      // exclude it here so Save does not reduce the same surplus twice.
+      const existingReserveSaving = Math.max(0, Number(currentPlan.savingTransfer || 0));
+      const effectiveSaving = Math.max(0, Number(vm.totalSaving || 0) - existingReserveSaving);
+      const surplus = Math.max(0, Number(vm.totalIncome || 0) - Number(vm.totalExpense || 0) - effectiveSaving);
       const withdrawalInput = Math.max(0, Number($('cashPlanWithdrawal')?.value || currentPlan.savingWithdrawal || 0));
       const withdrawal = Math.min(withdrawalInput, reserveBalance);
       const available = opening + surplus + withdrawal;
@@ -4045,7 +4049,7 @@ input[type="date"]::-webkit-date-and-time-value {
     $('saveCashPlanBtn')?.addEventListener('click', async () => {
       const nums = getCashPlanNumbers();
       await saveCashReservePlan(state.wsId, state.month, { savingTransfer: nums.saving, savingWithdrawal: nums.withdrawal, reserveBalance: Math.max(0, nums.reserveBalance - nums.withdrawal), carryForward: nums.carry });
-      renderCashReservePlan();
+      await loadWorkspaceDetails({ force: true });
       toast(`Saved: ${fmtNum(nums.saving)} ${nums.cur} to reserve; ${fmtNum(nums.carry)} ${nums.cur} carried forward`, 'success');
     });
 
