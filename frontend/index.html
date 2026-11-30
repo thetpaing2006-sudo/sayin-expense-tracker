@@ -2341,6 +2341,26 @@ input[type="date"]::-webkit-date-and-time-value {
                 </div>
               </div>
 
+              <div class="preview-box" style="margin-bottom: 16px; border-color: rgba(16,185,129,.35);">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+                  <div>
+                    <strong>Surplus & Cash Reserve Plan (<span id="cashPlanMonthLabel">-</span>)</strong>
+                    <div class="muted" style="margin-top:3px;">လကုန်ပိုငွေကို default အနေနဲ့ နောက်လ Carry Forward ထားပြီး လိုသလောက်ကို Saving Reserve သို့ ခွဲထားပါ။ Internal plan ဖြစ်သောကြောင့် Income/Expense ထဲ ထပ်မပေါင်းပါ။</div>
+                  </div>
+                  <span class="pill Income" id="cashPlanStatus">Carry Forward</span>
+                </div>
+                <div class="grid-4" style="align-items:end;">
+                  <div><label>Opening Carry Forward</label><div class="val" id="cashPlanOpening">0 MMK</div></div>
+                  <div><label>Available Surplus</label><div class="val inc" id="cashPlanAvailable">0 MMK</div></div>
+                  <div><label>Move to Saving Reserve</label><input type="number" id="cashPlanSaving" min="0" step="any" value="0" placeholder="0" /></div>
+                  <div><label>Carry Forward to Next Month</label><div class="val" id="cashPlanCarry">0 MMK</div></div>
+                </div>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px;">
+                  <span class="muted" id="cashPlanFormula">Income − Expense − Saving</span>
+                  <button type="button" class="small primary" id="saveCashPlanBtn">Save Surplus Plan</button>
+                </div>
+              </div>
+
               <form id="createPoolForm" class="grid-4" style="margin-bottom: 16px; align-items: end;">
                 <div>
                   <label for="newPoolName">Pool Name</label>
@@ -2806,7 +2826,8 @@ input[type="date"]::-webkit-date-and-time-value {
       period: 'sayin_dashboard_period',
       sound: 'sayin_sound_enabled',
       poolLedger: 'sayin_pool_ledger_v1',
-      catPoolMap: 'sayin_cat_pool_map_v1'
+      catPoolMap: 'sayin_cat_pool_map_v1',
+      cashReserve: 'sayin_cash_reserve_v1'
     };
 
     function readCatPoolMap() {
@@ -2896,7 +2917,8 @@ input[type="date"]::-webkit-date-and-time-value {
       adminAdmins: [],
       adminWorkspaces: [],
       adminTransactions: [],
-      preparedCsvRows: []
+      preparedCsvRows: [],
+      cashReservePlan: null
     };
 
     const selectedTxIds = new Set();
@@ -3864,6 +3886,81 @@ input[type="date"]::-webkit-date-and-time-value {
       renderFormOptions(); renderPoolManager(); renderDashboard(); renderHomeSummary();
     };
 
+    function readCashReserveLedger() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEYS.cashReserve);
+        const parsed = raw ? JSON.parse(raw) : {};
+        return parsed && typeof parsed === 'object' ? parsed : {};
+      } catch { return {}; }
+    }
+
+    function getCashReservePlan(wsId, month) {
+      const all = readCashReserveLedger();
+      const ws = all[String(wsId || '')] || {};
+      const row = ws[String(month || '')] || {};
+      return {
+        savingTransfer: Math.max(0, Number(row.savingTransfer || 0)),
+        carryForward: Math.max(0, Number(row.carryForward || 0)),
+        savedAt: row.savedAt || null
+      };
+    }
+
+    function saveCashReservePlan(wsId, month, plan) {
+      const all = readCashReserveLedger();
+      const key = String(wsId || '');
+      if (!all[key]) all[key] = {};
+      all[key][String(month || '')] = {
+        savingTransfer: Math.max(0, Number(plan.savingTransfer || 0)),
+        carryForward: Math.max(0, Number(plan.carryForward || 0)),
+        savedAt: new Date().toISOString()
+      };
+      try { localStorage.setItem(STORAGE_KEYS.cashReserve, JSON.stringify(all)); } catch {}
+      state.cashReservePlan = getCashReservePlan(wsId, month);
+    }
+
+    function getPreviousMonthStr(month) {
+      const d = new Date(`${month}-01T00:00:00`);
+      d.setMonth(d.getMonth() - 1);
+      return d.toISOString().slice(0, 7);
+    }
+
+    function getCashPlanNumbers() {
+      const cur = String(state.settings?.currency || 'MMK').toUpperCase();
+      const vm = typeof buildMonthlyViewModel === 'function' ? buildMonthlyViewModel() : { totalIncome: 0, totalExpense: 0, totalSaving: 0 };
+      const opening = getCashReservePlan(state.wsId, getPreviousMonthStr(state.month)).carryForward;
+      const surplus = Math.max(0, Number(vm.totalIncome || 0) - Number(vm.totalExpense || 0) - Number(vm.totalSaving || 0));
+      const available = opening + surplus;
+      const savingInput = Math.max(0, Number($('cashPlanSaving')?.value || state.cashReservePlan?.savingTransfer || 0));
+      const saving = Math.min(savingInput, available);
+      return { cur, opening, surplus, available, saving, carry: Math.max(0, available - saving) };
+    }
+
+    function renderCashReservePlan() {
+      const cur = String(state.settings?.currency || 'MMK').toUpperCase();
+      const plan = getCashReservePlan(state.wsId, state.month);
+      state.cashReservePlan = plan;
+      const input = $('cashPlanSaving');
+      if (input && document.activeElement !== input) input.value = plan.savingTransfer || 0;
+      const nums = getCashPlanNumbers();
+      if ($('cashPlanMonthLabel')) $('cashPlanMonthLabel').textContent = state.month;
+      if ($('cashPlanOpening')) $('cashPlanOpening').textContent = `${fmtNum(nums.opening)} ${cur}`;
+      if ($('cashPlanAvailable')) $('cashPlanAvailable').textContent = `${fmtNum(nums.available)} ${cur}`;
+      if ($('cashPlanCarry')) $('cashPlanCarry').textContent = `${fmtNum(nums.carry)} ${cur}`;
+      if ($('cashPlanFormula')) $('cashPlanFormula').textContent = `Opening ${fmtNum(nums.opening)} + (Income ${fmtNum(nums.surplus + Number(buildMonthlyViewModel()?.totalExpense || 0) + Number(buildMonthlyViewModel()?.totalSaving || 0))} − Expense − Saving) − Reserve ${fmtNum(nums.saving)} = Carry Forward`;
+      if ($('cashPlanStatus')) {
+        $('cashPlanStatus').textContent = nums.saving > 0 ? `Saving ${fmtNum(nums.saving)} ${cur} + Carry Forward` : 'Carry Forward';
+        $('cashPlanStatus').className = `pill ${nums.saving > 0 ? 'Saving' : 'Income'}`;
+      }
+    }
+
+    $('cashPlanSaving')?.addEventListener('input', renderCashReservePlan);
+    $('saveCashPlanBtn')?.addEventListener('click', () => {
+      const nums = getCashPlanNumbers();
+      saveCashReservePlan(state.wsId, state.month, { savingTransfer: nums.saving, carryForward: nums.carry });
+      renderCashReservePlan();
+      toast(`Saved: ${fmtNum(nums.saving)} ${nums.cur} to reserve; ${fmtNum(nums.carry)} ${nums.cur} carried forward`, 'success');
+    });
+
     function renderPoolManager() {
       const cur = state.settings?.currency || 'MMK';
       if ($('poolManageMonthLabel')) $('poolManageMonthLabel').textContent = state.month;
@@ -3881,6 +3978,7 @@ input[type="date"]::-webkit-date-and-time-value {
       }
 
       syncPoolBulkButtons();
+      renderCashReservePlan();
       renderAdjustmentLog(cur);
 
       const tbody = $('poolManageTableBody');
