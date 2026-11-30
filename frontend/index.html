@@ -3798,22 +3798,37 @@ input[type="date"]::-webkit-date-and-time-value {
         const oldAmount = Math.max(0, Number(editing.amount_mmk || 0));
         if (editing.entry_type === 'Income') income -= oldAmount;
         else if (editing.entry_type === 'Expense') expense -= oldAmount;
-        else if (editing.entry_type === 'Saving' && editing.category !== 'Saving Reserve') saving -= oldAmount;
+        else if (editing.entry_type === 'Saving' && editing.category !== 'Saving Reserve' && !String(editing.notes || '').includes('[Sayin Cash Reserve]')) saving -= getSignedSavingAmount(editing);
       }
       const typeVal = String($('txType')?.value || 'Expense');
       const category = String($('txCategory')?.value || '').toLowerCase();
       const available = Math.max(0, income - expense - saving);
-      const projected = typeVal === 'Income' ? available + amount : available - amount;
+      const isSavingWithdrawal = typeVal === 'Saving' && category === 'saving withdrawal';
+      const projected = typeVal === 'Income' ? available + amount : isSavingWithdrawal ? available + amount : available - amount;
+      const manualSavingAvailable = (state.transactions || []).reduce((sum, tx) => {
+        if (Number(tx.id) === editingId || getMonthFromDate(tx.tx_date) !== state.month || getTransactionCurrency(tx) !== String(cur).toUpperCase()) return sum;
+        if (String(tx.entry_type || '') !== 'Saving' || String(tx.category || '') === 'Saving Reserve' || String(tx.notes || '').includes('[Sayin Cash Reserve]')) return sum;
+        return sum + getSignedSavingAmount(tx);
+      }, 0);
       const isCarry = category.includes('carry') || category.includes('forward') || category.includes('rollover');
       if (isCarry) {
         generalHintEl.innerHTML = `Available to carry forward: <strong>${fmtNum(Math.max(0, projected))} ${escapeHtml(cur)}</strong> <span class="muted">(before: ${fmtNum(available)} ${escapeHtml(cur)})</span>`;
       } else if (typeVal === 'Saving') {
-        generalHintEl.innerHTML = `After this Saving: <strong>${fmtNum(Math.max(0, projected))} ${escapeHtml(cur)}</strong> <span class="muted">(before: ${fmtNum(available)} ${escapeHtml(cur)})</span>`;
+        const savingBefore = Math.max(0, manualSavingAvailable);
+        const savingAfter = isSavingWithdrawal ? Math.max(0, savingBefore - amount) : savingBefore + amount;
+        generalHintEl.innerHTML = `${isSavingWithdrawal ? 'Manual Saving after withdrawal' : 'Manual Saving after deposit'}: <strong>${fmtNum(savingAfter)} ${escapeHtml(cur)}</strong> <span class="muted">(before: ${fmtNum(savingBefore)} ${escapeHtml(cur)})</span>`;
       } else if (!poolId) {
         generalHintEl.innerHTML = `General balance after this transaction: <strong>${fmtNum(Math.max(0, projected))} ${escapeHtml(cur)}</strong>`;
       } else {
         generalHintEl.textContent = 'General balance is shown for non-Pool transactions.';
       }
+    }
+
+    function getSignedSavingAmount(tx) {
+      const amount = Math.max(0, Number(tx?.amount_mmk || 0));
+      return String(tx?.entry_type || '') === 'Saving' && String(tx?.category || '') === 'Saving Withdrawal'
+        ? -amount
+        : amount;
     }
 
     function applyDefaultPoolForSelectedCategory() {
@@ -4371,7 +4386,7 @@ input[type="date"]::-webkit-date-and-time-value {
       const manualSavingTotal = (state.transactions || []).reduce((sum, tx) => {
         const txCurrency = getTransactionCurrency(tx);
         const isManualSaving = String(tx.entry_type || '') === 'Saving' && String(tx.category || '') !== 'Saving Reserve' && !String(tx.notes || '').includes('[Sayin Cash Reserve]');
-        return isManualSaving && txCurrency === String(cur || '').toUpperCase() ? sum + Math.max(0, Number(tx.amount_mmk || 0)) : sum;
+        return isManualSaving && txCurrency === String(cur || '').toUpperCase() ? sum + getSignedSavingAmount(tx) : sum;
       }, 0);
       const accumulated = manualSavingTotal;
       if ($('poolMgrAccumulatedBalance')) $('poolMgrAccumulatedBalance').textContent = `${fmtNum(accumulated)} ${cur}`;
@@ -4587,12 +4602,20 @@ input[type="date"]::-webkit-date-and-time-value {
         toast(`Pool gap ${fmtNum(requiredWithdrawal)} ${state.settings?.currency || 'MMK'} ကို Saving Reserve မှ auto-withdraw လုပ်ပြီးပါပြီ`, 'info');
       }
       let savedCount = 0, errCount = 0;
+      const failedPools = [];
       const encWs = encodeURIComponent(state.wsId);
       for (const p of targetPools) {
         const pid = Number(p.id);
         const { payload, error } = buildPoolPatchPayload(pid);
-        if (error) { errCount++; continue; }
-        try { await apiFetch(`/api/workspaces/${encWs}/pools/${pid}`, { method: 'PATCH', body: JSON.stringify(payload) }); dirtyPoolIds.delete(pid); savedCount++; } catch { errCount++; }
+        if (error) { errCount++; failedPools.push(`${p.pool_name || `Pool #${pid}`}: ${error}`); continue; }
+        try {
+          await apiFetch(`/api/workspaces/${encWs}/pools/${pid}`, { method: 'PATCH', body: JSON.stringify(payload) });
+          dirtyPoolIds.delete(pid); savedCount++;
+        } catch (err) {
+          errCount++;
+          failedPools.push(`${p.pool_name || `Pool #${pid}`}: ${err?.message || 'Save failed'}`);
+          console.error('Pool save failed', { poolId: pid, pool: p.pool_name, error: err });
+        }
       }
       // Do not leave a reserve withdrawal behind when the Pool save was only
       // partially successful.
@@ -4606,8 +4629,9 @@ input[type="date"]::-webkit-date-and-time-value {
       }
       if (btn) btn.disabled = false;
       if (cancelBtn) cancelBtn.disabled = false;
-      isPoolBulkEditMode = false;
-      toast(errCount > 0 ? `Saved ${savedCount} pool(s), ${errCount} failed` : `Saved ${savedCount} budget pool(s)`, errCount > 0 ? 'error' : 'success');
+      if (errCount === 0) isPoolBulkEditMode = false;
+      const failureDetail = failedPools.length ? ` — ${failedPools.join(' | ')}` : '';
+      toast(errCount > 0 ? `Saved ${savedCount} pool(s), ${errCount} failed${failureDetail}` : `Saved ${savedCount} budget pool(s)`, errCount > 0 ? 'error' : 'success');
       await loadWorkspaceDetails();
     };
 
@@ -4741,7 +4765,7 @@ input[type="date"]::-webkit-date-and-time-value {
         const amt = Number(tx.amount_mmk || 0);
         const type = tx.entry_type;
         if (type === 'Income') totalIncome += amt;
-        else if (type === 'Saving') totalSaving += amt;
+        else if (type === 'Saving') totalSaving += getSignedSavingAmount(tx);
         else totalExpense += amt;
         const pid = (tx.pool_id !== null && tx.pool_id !== undefined && tx.pool_id !== '') ? Number(tx.pool_id) : null;
         const pName = String(tx.pool_name || '').trim().toLowerCase();
@@ -4753,7 +4777,7 @@ input[type="date"]::-webkit-date-and-time-value {
         }
         const catKey = `${tx.category || 'Uncategorized'}||${type}`;
         if (!catMap.has(catKey)) catMap.set(catKey, { category: tx.category || 'Uncategorized', entry_type: type, total_mmk: 0 });
-        catMap.get(catKey).total_mmk += amt;
+        catMap.get(catKey).total_mmk += type === 'Saving' ? getSignedSavingAmount(tx) : amt;
       }
 
       const { effectsByPool } = computePoolLedgerEffects(state.wsId, targetMonth);
@@ -4830,12 +4854,12 @@ input[type="date"]::-webkit-date-and-time-value {
           const amt = Number(tx.amount_mmk || 0);
           const type = tx.entry_type;
           if (type === 'Income') totalIncome += amt;
-          else if (type === 'Saving') totalSaving += amt;
+          else if (type === 'Saving') totalSaving += getSignedSavingAmount(tx);
           else totalExpense += amt;
 
           const catKey = `${tx.category || 'Uncategorized'}||${type}`;
           if (!catMap.has(catKey)) catMap.set(catKey, { category: tx.category || 'Uncategorized', entry_type: type, total_mmk: 0 });
-          catMap.get(catKey).total_mmk += amt;
+          catMap.get(catKey).total_mmk += type === 'Saving' ? getSignedSavingAmount(tx) : amt;
         }
 
         const poolAccMap = new Map();
@@ -5161,7 +5185,7 @@ input[type="date"]::-webkit-date-and-time-value {
             if (normalizeIsoDate(tx.tx_date) !== iso) continue;
             const amt = Number(tx.amount_mmk || 0);
             if (tx.entry_type === 'Income') income += amt;
-            else if (tx.entry_type === 'Saving') saving += amt;
+            else if (tx.entry_type === 'Saving') saving += getSignedSavingAmount(tx);
             else expense += amt;
           }
           items.push({ key: iso, label: iso.slice(5), income, expense, saving, filterDate: iso });
@@ -5187,7 +5211,7 @@ input[type="date"]::-webkit-date-and-time-value {
             if (!td || td < wk.start || td > wk.end) continue;
             const amt = Number(tx.amount_mmk || 0);
             if (tx.entry_type === 'Income') income += amt;
-            else if (tx.entry_type === 'Saving') saving += amt;
+            else if (tx.entry_type === 'Saving') saving += getSignedSavingAmount(tx);
             else expense += amt;
           }
           items.push({
@@ -5213,7 +5237,7 @@ input[type="date"]::-webkit-date-and-time-value {
             if (getMonthFromDate(tx.tx_date) !== ym) continue;
             const amt = Number(tx.amount_mmk || 0);
             if (tx.entry_type === 'Income') income += amt;
-            else if (tx.entry_type === 'Saving') saving += amt;
+            else if (tx.entry_type === 'Saving') saving += getSignedSavingAmount(tx);
             else expense += amt;
           }
           return { key: ym, label: ym.slice(5), income, expense, saving, month: ym };
@@ -6028,7 +6052,7 @@ input[type="date"]::-webkit-date-and-time-value {
         const item = map.get(name);
         const amt = Number(tx.amount_mmk || 0);
         if (tx.entry_type === 'Income') item.income += amt;
-        else if (tx.entry_type === 'Saving') item.saving += amt;
+        else if (tx.entry_type === 'Saving') item.saving += getSignedSavingAmount(tx);
         else item.expense += amt;
         item.count += 1;
       }
@@ -7233,6 +7257,18 @@ input[type="date"]::-webkit-date-and-time-value {
           notes: $('txNotes').value.trim(),
           pool_id: poolVal ? Number(poolVal) : null
         };
+        if (payload.entry_type === 'Saving' && payload.category === 'Saving Withdrawal') {
+          const targetCurrency = String(currency || state.settings?.currency || 'MMK').toUpperCase();
+          const manualSavingBalance = (state.transactions || []).reduce((sum, tx) => {
+            if (Number(tx.id) === Number(editId || 0)) return sum;
+            if (getMonthFromDate(tx.tx_date) !== txMonth || getTransactionCurrency(tx) !== targetCurrency) return sum;
+            if (String(tx.entry_type || '') !== 'Saving' || String(tx.category || '') === 'Saving Reserve' || String(tx.notes || '').includes('[Sayin Cash Reserve]')) return sum;
+            return sum + getSignedSavingAmount(tx);
+          }, 0);
+          if (amount > Math.max(0, manualSavingBalance) + 0.000001) {
+            throw new Error(`Manual Saving ထဲမှာ ${fmtNum(Math.max(0, manualSavingBalance))} ${targetCurrency} ပဲရှိလို့ ${fmtNum(amount)} ${targetCurrency} ထုတ်မရပါ`);
+          }
+        }
 
         if (editId) {
           await apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/transactions/${editId}`, { method: 'PATCH', body: JSON.stringify(payload) });
