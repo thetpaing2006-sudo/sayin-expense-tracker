@@ -1840,9 +1840,9 @@ app.delete('/api/workspaces/:wsId/transactions/:id', async (c) => {
   if (!id) return c.json({ error: 'Invalid transaction id' }, 400)
 
   const existing = await c.env.family_expense_portal_db
-    .prepare('SELECT id, receipt_key FROM transactions WHERE id = ? AND workspace_id = ?')
+    .prepare('SELECT id, receipt_key, tx_month, entry_type, category, notes FROM transactions WHERE id = ? AND workspace_id = ?')
     .bind(id, wsId)
-    .first<{ id: number; receipt_key: string | null }>()
+    .first<{ id: number; receipt_key: string | null; tx_month: string; entry_type: string; category: string; notes: string | null }>()
   if (!existing) return c.json({ error: 'Transaction not found' }, 404)
 
   if (existing.receipt_key) await c.env.family_expense_receipts.delete(existing.receipt_key).catch(() => {})
@@ -1850,6 +1850,22 @@ app.delete('/api/workspaces/:wsId/transactions/:id', async (c) => {
     .prepare('DELETE FROM transactions WHERE id = ? AND workspace_id = ?')
     .bind(id, wsId)
     .run()
+  const isAutoReserveTransaction = existing.entry_type === 'Saving'
+    && existing.category === 'Saving Reserve'
+    && existing.notes === '[Sayin Cash Reserve] Surplus moved to Saving Reserve'
+  if (isAutoReserveTransaction) {
+    await ensureBudgetPoolSchema(c.env.family_expense_portal_db)
+    await c.env.family_expense_portal_db.prepare(`
+      UPDATE cash_reserve_plans
+      SET saving_transfer = 0, updated_at = datetime('now')
+      WHERE workspace_id = ? AND tx_month = ?
+    `).bind(wsId, existing.tx_month).run()
+    await c.env.family_expense_portal_db.prepare(`
+      DELETE FROM cash_reserve_plans
+      WHERE workspace_id = ? AND tx_month = ?
+        AND saving_transfer = 0 AND saving_withdrawal = 0 AND carry_forward = 0
+    `).bind(wsId, existing.tx_month).run()
+  }
   return c.json({ success: true, deleted_id: id })
 })
 
