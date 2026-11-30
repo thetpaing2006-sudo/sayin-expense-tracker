@@ -334,9 +334,27 @@ async function getPoolFundingLimit(db: D1Database, wsId: string, month: string) 
     .prepare('SELECT saving_withdrawal FROM cash_reserve_plans WHERE workspace_id = ? AND tx_month = ?')
     .bind(wsId, month)
     .first<{ saving_withdrawal: number }>()
+  const previousMonth = previousMonthString(month)
+  const previousPlan = await db
+    .prepare('SELECT carry_forward FROM cash_reserve_plans WHERE workspace_id = ? AND tx_month = ?')
+    .bind(wsId, previousMonth)
+    .first<{ carry_forward: number }>()
   const income = Math.max(0, Number(incomeRow?.total_income || 0))
   const savingWithdrawal = Math.max(0, Number(plan?.saving_withdrawal || 0))
-  return { currency, income, savingWithdrawal, total: income + savingWithdrawal }
+  const carryForward = Math.max(0, Number(previousPlan?.carry_forward || 0))
+  return { currency, income, carryForward, savingWithdrawal, total: income + carryForward + savingWithdrawal }
+}
+
+function previousMonthString(month: string) {
+  const date = new Date(`${month}-01T00:00:00Z`)
+  date.setUTCMonth(date.getUTCMonth() - 1)
+  return date.toISOString().slice(0, 7)
+}
+
+async function getMonthBudgetLock(db: D1Database, wsId: string, month: string) {
+  const previousMonth = previousMonthString(month)
+  const closing = await db.prepare('SELECT id FROM month_closings WHERE workspace_id = ? AND tx_month = ?').bind(wsId, previousMonth).first<{ id: number }>()
+  return { locked: !closing, previousMonth }
 }
 
 async function getEffectiveMonthPoolTotal(db: D1Database, wsId: string, month: string) {
@@ -404,7 +422,10 @@ async function getMonthCloseSnapshot(db: D1Database, wsId: string, month: string
     reserveDeposit,
     manualSaving,
     nonPoolExpense,
-    nextMonthSurplus: Math.max(0, unallocatedFunding + poolBalance - nonPoolExpense - savingAllocations),
+    // Allocation is only an envelope assignment. The cash result must use
+    // total actual spending so overspent Pools cannot be masked by positive
+    // balances in other Pools.
+    nextMonthSurplus: Math.max(0, funding.total - totalExpense - savingAllocations),
     pools: pools.map((pool: any) => ({ id: Number(pool.id), pool_name: pool.pool_name, allocated: Number(pool.available_budget || pool.allocated_amount || 0), spent: Number(pool.spent_amount || 0), remaining: Math.max(0, Number(pool.remaining_balance || 0)) }))
   }
 }
@@ -1053,6 +1074,10 @@ app.put('/api/workspaces/:wsId/cash-reserve', async (c) => {
   const savingWithdrawal = Math.max(0, Number(body.saving_withdrawal || 0))
   const carryForward = Math.max(0, Number(body.carry_forward || 0))
   if (!/^\d{4}-\d{2}$/.test(month) || !Number.isFinite(savingTransfer) || !Number.isFinite(savingWithdrawal) || !Number.isFinite(carryForward)) return c.json({ error: 'Valid month and amounts are required' }, 400)
+  if (savingWithdrawal > 0) {
+    const budgetLock = await getMonthBudgetLock(c.env.family_expense_portal_db, wsId, month)
+    if (budgetLock.locked) return c.json({ error: `Close ${budgetLock.previousMonth} before using Saving Reserve for ${month}.`, code: 'PREVIOUS_MONTH_NOT_CLOSED', previous_month: budgetLock.previousMonth }, 409)
+  }
 
   const previousPlan = await c.env.family_expense_portal_db
     .prepare('SELECT saving_transfer, saving_withdrawal FROM cash_reserve_plans WHERE workspace_id = ? AND tx_month = ?')
@@ -1121,10 +1146,11 @@ app.get('/api/workspaces/:wsId/month-close', async (c) => {
   if (!(await hasWorkspaceAccess(c.env.family_expense_portal_db, wsId, user))) return c.json({ error: 'Forbidden' }, 403)
   await ensureBudgetPoolSchema(c.env.family_expense_portal_db)
   const snapshot = await getMonthCloseSnapshot(c.env.family_expense_portal_db, wsId, month)
+  const budgetLock = await getMonthBudgetLock(c.env.family_expense_portal_db, wsId, month)
   const closing = await c.env.family_expense_portal_db
     .prepare('SELECT * FROM month_closings WHERE workspace_id = ? AND tx_month = ?')
     .bind(wsId, month).first()
-  return c.json({ data: { month, closed: Boolean(closing), closing: closing || null, snapshot } })
+  return c.json({ data: { month, closed: Boolean(closing), closing: closing || null, previous_month: budgetLock.previousMonth, previous_month_closed: !budgetLock.locked, snapshot } })
 })
 
 app.post('/api/workspaces/:wsId/month-close', async (c) => {
@@ -1258,13 +1284,15 @@ app.patch('/api/workspaces/:wsId/pools/:poolId', async (c) => {
   const requestedMonthAmount = body.month_allocated_amount !== undefined ? Number(body.month_allocated_amount) : null
   if (requestedMonth && requestedMonthAmount !== null) {
     if (!Number.isFinite(requestedMonthAmount) || requestedMonthAmount < 0) return c.json({ error: 'month_allocated_amount must be >= 0' }, 400)
+    const budgetLock = await getMonthBudgetLock(c.env.family_expense_portal_db, wsId, requestedMonth)
+    if (budgetLock.locked) return c.json({ error: `Close ${budgetLock.previousMonth} before saving Pool allocations for ${requestedMonth}.`, code: 'PREVIOUS_MONTH_NOT_CLOSED', previous_month: budgetLock.previousMonth }, 409)
     const funding = await getPoolFundingLimit(c.env.family_expense_portal_db, wsId, requestedMonth)
     const currentTotal = await getEffectiveMonthPoolTotal(c.env.family_expense_portal_db, wsId, requestedMonth)
     const currentPoolAmount = await getEffectivePoolMonthAmount(c.env.family_expense_portal_db, wsId, poolId, requestedMonth)
     const projectedTotal = currentTotal - currentPoolAmount + requestedMonthAmount
     if (projectedTotal > funding.total + 0.000001) {
       return c.json({
-        error: `Pool allocation exceeds available funding (${funding.income} income + ${funding.savingWithdrawal} Saving Reserve withdrawal = ${funding.total} ${funding.currency}).`,
+        error: `Pool allocation exceeds available funding (${funding.income} income + ${funding.carryForward} Carry Forward + ${funding.savingWithdrawal} Saving Reserve withdrawal = ${funding.total} ${funding.currency}).`,
         code: 'POOL_FUNDING_LIMIT',
         funding,
         projected_total: projectedTotal,
@@ -1330,6 +1358,8 @@ app.delete('/api/workspaces/:wsId/pools/:poolId/month-budget', async (c) => {
   if (!poolId || !month) return c.json({ error: 'Valid poolId and month are required' }, 400)
 
   await ensureBudgetPoolSchema(c.env.family_expense_portal_db)
+  const budgetLock = await getMonthBudgetLock(c.env.family_expense_portal_db, wsId, month)
+  if (budgetLock.locked) return c.json({ error: `Close ${budgetLock.previousMonth} before changing Pool allocations for ${month}.`, code: 'PREVIOUS_MONTH_NOT_CLOSED', previous_month: budgetLock.previousMonth }, 409)
   await c.env.family_expense_portal_db
     .prepare('DELETE FROM budget_pool_overrides WHERE workspace_id = ? AND pool_id = ? AND tx_month = ?')
     .bind(wsId, poolId, month)
@@ -1354,13 +1384,15 @@ app.put('/api/workspaces/:wsId/pools/:poolId/month-budget', async (c) => {
     return c.json({ error: 'Valid month (YYYY-MM) and allocated_amount (>= 0) are required' }, 400)
   }
 
+  const budgetLock = await getMonthBudgetLock(c.env.family_expense_portal_db, wsId, month)
+  if (budgetLock.locked) return c.json({ error: `Close ${budgetLock.previousMonth} before saving Pool allocations for ${month}.`, code: 'PREVIOUS_MONTH_NOT_CLOSED', previous_month: budgetLock.previousMonth }, 409)
   const funding = await getPoolFundingLimit(c.env.family_expense_portal_db, wsId, month)
   const currentTotal = await getEffectiveMonthPoolTotal(c.env.family_expense_portal_db, wsId, month)
   const currentPoolAmount = await getEffectivePoolMonthAmount(c.env.family_expense_portal_db, wsId, poolId, month)
   const projectedTotal = currentTotal - currentPoolAmount + allocatedAmount
   if (projectedTotal > funding.total + 0.000001) {
     return c.json({
-      error: `Pool allocation exceeds available funding (${funding.income} income + ${funding.savingWithdrawal} Saving Reserve withdrawal = ${funding.total} ${funding.currency}).`,
+      error: `Pool allocation exceeds available funding (${funding.income} income + ${funding.carryForward} Carry Forward + ${funding.savingWithdrawal} Saving Reserve withdrawal = ${funding.total} ${funding.currency}).`,
       code: 'POOL_FUNDING_LIMIT',
       funding,
       projected_total: projectedTotal,
