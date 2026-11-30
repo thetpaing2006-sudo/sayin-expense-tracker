@@ -1249,7 +1249,9 @@ app.get('/api/workspaces/:wsId/transactions', async (c) => {
   await ensureBudgetPoolSchema(c.env.family_expense_portal_db)
   const month = c.req.query('month')
   let query = `
-    SELECT t.*, p.pool_name
+    SELECT t.*,
+           COALESCE(NULLIF(UPPER(t.native_currency), 'MMK'), NULLIF(UPPER(t.currency), ''), 'MMK') AS transaction_currency,
+           p.pool_name
     FROM transactions t
     LEFT JOIN budget_pools p ON p.id = t.pool_id
     WHERE t.workspace_id = ?
@@ -1423,6 +1425,9 @@ app.get('/api/workspaces/:wsId/summary', async (c) => {
 
   const month = c.req.query('month')
   if (!month) return c.json({ error: 'month query parameter is required' }, 400)
+
+  // Run schema compatibility/backfill before any Dashboard totals are queried.
+  await ensureBudgetPoolSchema(c.env.family_expense_portal_db)
 
   const totalsRow = await c.env.family_expense_portal_db
     .prepare(
