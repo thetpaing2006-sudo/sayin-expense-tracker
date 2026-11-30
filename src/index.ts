@@ -267,7 +267,9 @@ async function getPoolsWithBalances(db: D1Database, wsId: string, userId: number
     const defaultAmt = Number(row.default_amount || 0)
     const spent = Number(row.spent_amount || 0)
     const topup = Number(row.topup_amount || 0)
-    const availableBudget = allocated + topup
+    // Income funds the envelope allocation; an Income transaction linked to a
+    // pool is informational and must not be added a second time as budget.
+    const availableBudget = allocated
     const remainingBalance = availableBudget - spent
     const utilizationPct = availableBudget > 0 ? Math.round((spent / availableBudget) * 1000) / 10 : 0
     const status = remainingBalance < 0 ? 'over_budget' : utilizationPct >= 80 ? 'warning' : 'healthy'
