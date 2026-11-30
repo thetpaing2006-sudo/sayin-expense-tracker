@@ -2330,6 +2330,10 @@ input[type="date"]::-webkit-date-and-time-value {
                   <tbody id="txTableBody"></tbody>
                 </table>
               </div>
+              <div class="inline-form" style="justify-content:flex-end; margin-top:10px;">
+                <button type="button" class="primary hidden" id="bulkSaveTxTableBtn" onclick="saveAllBulkEditedTx()">Save All Changes</button>
+                <button type="button" class="hidden" id="bulkCancelTxTableBtn" onclick="toggleBulkEditTx(false)">Cancel</button>
+              </div>
             </div>
           </section>
 
@@ -2474,6 +2478,10 @@ input[type="date"]::-webkit-date-and-time-value {
                   </thead>
                   <tbody id="poolManageTableBody"></tbody>
                 </table>
+              </div>
+              <div class="inline-form" style="justify-content:flex-end; margin-top:10px;">
+                <button type="button" class="primary hidden" id="saveAllPoolsTableBtn" onclick="saveAllPools()">Save All Pool Changes</button>
+                <button type="button" class="hidden" id="cancelEditAllPoolsTableBtn" onclick="cancelPoolBulkEditMode()">Cancel</button>
               </div>
             </div>
 
@@ -3858,14 +3866,20 @@ input[type="date"]::-webkit-date-and-time-value {
     function syncPoolBulkButtons() {
       const toggleBtn = $('toggleEditAllPoolsBtn');
       const cancelBtn = $('cancelEditAllPoolsBtn');
+      const tableSaveBtn = $('saveAllPoolsTableBtn');
+      const tableCancelBtn = $('cancelEditAllPoolsTableBtn');
       if (!toggleBtn) return;
       const hasPending = isPoolBulkEditMode || dirtyPoolIds.size > 0;
       if (hasPending) {
         toggleBtn.textContent = `Save All Changes${dirtyPoolIds.size > 0 ? ` (${dirtyPoolIds.size})` : ''}`;
         cancelBtn?.classList.remove('hidden');
+        tableSaveBtn?.classList.remove('hidden');
+        tableCancelBtn?.classList.remove('hidden');
       } else {
         toggleBtn.textContent = 'Edit All Pools';
         cancelBtn?.classList.add('hidden');
+        tableSaveBtn?.classList.add('hidden');
+        tableCancelBtn?.classList.add('hidden');
       }
     }
 
@@ -6118,9 +6132,13 @@ input[type="date"]::-webkit-date-and-time-value {
       const editBtn = $('bulkEditTxBtn');
       const saveBtn = $('bulkSaveTxBtn');
       const cancelBtn = $('bulkCancelTxBtn');
+      const tableSaveBtn = $('bulkSaveTxTableBtn');
+      const tableCancelBtn = $('bulkCancelTxTableBtn');
       if (editBtn) editBtn.classList.toggle('hidden', isBulkEditingTx);
       if (saveBtn) saveBtn.classList.toggle('hidden', !isBulkEditingTx);
       if (cancelBtn) cancelBtn.classList.toggle('hidden', !isBulkEditingTx);
+      if (tableSaveBtn) tableSaveBtn.classList.toggle('hidden', !isBulkEditingTx);
+      if (tableCancelBtn) tableCancelBtn.classList.toggle('hidden', !isBulkEditingTx);
     }
 
     function buildInlineCategoryOptions(entryType, currentCat) {
