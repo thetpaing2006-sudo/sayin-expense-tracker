@@ -6739,7 +6739,7 @@ input[type="date"]::-webkit-date-and-time-value {
       function buildCategoryMappedTableHtml(rows, cur, openCatsSet, emptyMsg) {
         const { groups, grandTotal } = groupTransactionsByCategory(rows);
         if (!groups.length) {
-          return `<table><tbody><tr><td class="muted">${escapeHtml(emptyMsg || 'စာရင်းမှတ်တမ်း မရှိသေးပါ။')}</td></tr></tbody></table>`;
+          return `<div class="table-wrap"><table><tbody><tr><td class="muted">${escapeHtml(emptyMsg || 'စာရင်းမှတ်တမ်း မရှိသေးပါ။')}</td></tr></tbody></table></div>`;
         }
 
         const bodyRows = groups.map((g) => {
@@ -6796,6 +6796,7 @@ input[type="date"]::-webkit-date-and-time-value {
         }).join('');
 
         return `
+        <div class="table-wrap">
           <table>
             <thead>
               <tr>
@@ -6815,12 +6816,13 @@ input[type="date"]::-webkit-date-and-time-value {
               </tr>
             </tfoot>
           </table>
+          </div>
         `;
       }
 
       function buildPoolSummaryTableHtml(pools, cur, periodTxList, openCatsSet) {
         if (!pools || !pools.length) {
-          return '<table><tbody><tr><td class="muted">Budget Pool မရှိသေးပါ။</td></tr></tbody></table>';
+          return '<div class="table-wrap"><table><tbody><tr><td class="muted">Budget Pool မရှိသေးပါ။</td></tr></tbody></table></div>';
         }
         const bodyRows = pools.map((p) => {
           const pid = Number(p.id);
@@ -6885,6 +6887,7 @@ input[type="date"]::-webkit-date-and-time-value {
         }).join('');
 
         return `
+        <div class="table-wrap">
           <table>
             <thead>
               <tr>
@@ -6898,6 +6901,7 @@ input[type="date"]::-webkit-date-and-time-value {
             </thead>
             <tbody>${bodyRows}</tbody>
           </table>
+          </div>
         `;
       }
 
