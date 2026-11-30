@@ -132,6 +132,12 @@ async function ensureBudgetPoolSchema(db: D1Database) {
     .run()
 
   try {
+    await db.prepare("ALTER TABLE cash_reserve_plans ADD COLUMN saving_withdrawal REAL NOT NULL DEFAULT 0").run()
+  } catch {
+    // Column already exists
+  }
+
+  try {
     await db.prepare('ALTER TABLE categories ADD COLUMN default_pool_id INTEGER').run()
   } catch {
     // Column already exists
@@ -904,9 +910,13 @@ app.get('/api/workspaces/:wsId/cash-reserve', async (c) => {
   if (!(await hasWorkspaceAccess(c.env.family_expense_portal_db, wsId, user))) return c.json({ error: 'Forbidden' }, 403)
   await ensureBudgetPoolSchema(c.env.family_expense_portal_db)
   const row = await c.env.family_expense_portal_db
-    .prepare('SELECT workspace_id, tx_month, currency, saving_transfer, carry_forward, updated_at FROM cash_reserve_plans WHERE workspace_id = ? AND tx_month = ?')
+    .prepare('SELECT workspace_id, tx_month, currency, saving_transfer, saving_withdrawal, carry_forward, updated_at FROM cash_reserve_plans WHERE workspace_id = ? AND tx_month = ?')
     .bind(wsId, month).first()
-  return c.json({ data: row || { workspace_id: wsId, tx_month: month, currency: 'MMK', saving_transfer: 0, carry_forward: 0 } })
+  const reserveRow = await c.env.family_expense_portal_db
+    .prepare(`SELECT COALESCE(SUM(saving_transfer - saving_withdrawal), 0) AS reserve_balance
+              FROM cash_reserve_plans WHERE workspace_id = ? AND currency = COALESCE((SELECT currency FROM workspace_settings WHERE workspace_id = ?), 'MMK')`)
+    .bind(wsId, wsId).first<{ reserve_balance: number }>()
+  return c.json({ data: { ...(row || { workspace_id: wsId, tx_month: month, currency: 'MMK', saving_transfer: 0, saving_withdrawal: 0, carry_forward: 0 }), reserve_balance: Number(reserveRow?.reserve_balance || 0) } })
 })
 
 app.put('/api/workspaces/:wsId/cash-reserve', async (c) => {
@@ -918,14 +928,15 @@ app.put('/api/workspaces/:wsId/cash-reserve', async (c) => {
   const month = String(body.month || '').trim()
   const currency = String(body.currency || 'MMK').trim().toUpperCase() || 'MMK'
   const savingTransfer = Math.max(0, Number(body.saving_transfer || 0))
+  const savingWithdrawal = Math.max(0, Number(body.saving_withdrawal || 0))
   const carryForward = Math.max(0, Number(body.carry_forward || 0))
-  if (!/^\d{4}-\d{2}$/.test(month) || !Number.isFinite(savingTransfer) || !Number.isFinite(carryForward)) return c.json({ error: 'Valid month and amounts are required' }, 400)
+  if (!/^\d{4}-\d{2}$/.test(month) || !Number.isFinite(savingTransfer) || !Number.isFinite(savingWithdrawal) || !Number.isFinite(carryForward)) return c.json({ error: 'Valid month and amounts are required' }, 400)
   await c.env.family_expense_portal_db.prepare(`
-    INSERT INTO cash_reserve_plans (workspace_id, tx_month, currency, saving_transfer, carry_forward, updated_at)
-    VALUES (?, ?, ?, ?, ?, datetime('now'))
-    ON CONFLICT(workspace_id, tx_month) DO UPDATE SET currency = excluded.currency, saving_transfer = excluded.saving_transfer, carry_forward = excluded.carry_forward, updated_at = datetime('now')
-  `).bind(wsId, month, currency, savingTransfer, carryForward).run()
-  return c.json({ success: true, data: { workspace_id: wsId, tx_month: month, currency, saving_transfer: savingTransfer, carry_forward: carryForward } })
+    INSERT INTO cash_reserve_plans (workspace_id, tx_month, currency, saving_transfer, saving_withdrawal, carry_forward, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
+    ON CONFLICT(workspace_id, tx_month) DO UPDATE SET currency = excluded.currency, saving_transfer = excluded.saving_transfer, saving_withdrawal = excluded.saving_withdrawal, carry_forward = excluded.carry_forward, updated_at = datetime('now')
+  `).bind(wsId, month, currency, savingTransfer, savingWithdrawal, carryForward).run()
+  return c.json({ success: true, data: { workspace_id: wsId, tx_month: month, currency, saving_transfer: savingTransfer, saving_withdrawal: savingWithdrawal, carry_forward: carryForward } })
 })
 
 app.get('/api/workspaces/:wsId/pools', async (c) => {
