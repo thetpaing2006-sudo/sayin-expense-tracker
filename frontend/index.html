@@ -2401,7 +2401,7 @@ input[type="date"]::-webkit-date-and-time-value {
                 </div>
               </div>
 
-              <div id="poolFundingAlert" class="preview-box hidden" style="margin-bottom: 16px; border-color: rgba(245,158,11,.48);">
+              <div id="poolFundingAlert" class="preview-box hidden" style="display:none !important; margin-bottom: 16px; border-color: rgba(245,158,11,.48);">
                 <strong>Pool Funding Check</strong>
                 <div id="poolFundingAlertText" class="muted" style="margin-top:4px;"></div>
                 <label id="poolSavingAllowLabel" class="hidden" style="display:flex;align-items:center;gap:8px;margin-top:10px;color:var(--text);">
@@ -4569,10 +4569,6 @@ input[type="date"]::-webkit-date-and-time-value {
       const originalReservePlan = { ...currentPlan };
       const requiredWithdrawal = Math.max(0, draftTotal - funding.income - funding.carryForward);
       const additionalWithdrawal = Math.max(0, requiredWithdrawal - Number(currentPlan.savingWithdrawal || 0));
-      if (additionalWithdrawal > 0.000001 && !$('allowPoolSavingWithdrawal')?.checked) {
-        toast('Income ထက်ပိုသော Pool budget ကို Save မလုပ်နိုင်ပါ။ Saving Reserve auto-withdraw အတွက် Allow ကို အရင်ရွေးပါ', 'error');
-        return;
-      }
       const openingReserve = Math.max(0, Number(currentPlan.openingReserveBalance || 0));
       if (additionalWithdrawal > openingReserve + 0.000001) {
         toast(`Pool allocation gap ${fmtNum(requiredWithdrawal)} ${state.settings?.currency || 'MMK'} အတွက် အရင်လ Saving Reserve တွင် လက်ကျန် ${fmtNum(openingReserve)} သာရှိပါသည်`, 'error');
