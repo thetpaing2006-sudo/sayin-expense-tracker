@@ -2425,9 +2425,9 @@ input[type="date"]::-webkit-date-and-time-value {
                   <div><label>Manual Saving Allocation</label><div class="val" id="cashPlanManualSaving">0 MMK</div></div>
                   <div><label>Reserve After Pool Funding</label><div class="val" id="cashPlanReserveAfterFunding">0 MMK</div></div>
                   <div><label>Closing Saving Reserve Balance</label><div class="val" id="cashPlanReserveBalance">0 MMK</div></div>
-                  <div><label>Use from Saving Reserve</label><input type="number" id="cashPlanWithdrawal" min="0" max="0" step="any" value="0" placeholder="0" /></div>
-                  <div><label>Move to Saving Reserve (Month-End Split)</label><input type="number" id="cashPlanSaving" min="0" max="0" step="any" value="0" placeholder="0" /></div>
-                  <div><label>Carry Forward to Next Month (Month-End Split)</label><input type="number" id="cashPlanCarryInput" min="0" max="0" step="any" value="0" placeholder="0" /></div>
+                  <div><label>Use from Saving Reserve</label><input type="number" id="cashPlanWithdrawal" min="0" step="any" value="0" placeholder="0" /></div>
+                  <div><label>Move to Saving Reserve (Month-End Split)</label><input type="number" id="cashPlanSaving" min="0" step="any" value="0" placeholder="0" /></div>
+                  <div><label>Carry Forward to Next Month (Month-End Split)</label><input type="number" id="cashPlanCarryInput" min="0" step="any" value="0" placeholder="0" /></div>
                   <div><label>Unallocated After Split</label><div class="val" id="cashPlanSplitRemaining">0 MMK</div></div>
                 </div>
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px;">
@@ -4128,13 +4128,13 @@ input[type="date"]::-webkit-date-and-time-value {
       if (withdrawalInput) {
         withdrawalInput.max = String(nums.openingReserve);
         const safeWithdrawal = Math.min(Math.max(0, Number(withdrawalInput.value || 0)), nums.openingReserve);
-        if (Number(withdrawalInput.value || 0) !== safeWithdrawal) withdrawalInput.value = safeWithdrawal;
+        if (document.activeElement !== withdrawalInput && Number(withdrawalInput.value || 0) !== safeWithdrawal) withdrawalInput.value = safeWithdrawal;
       }
       const savingInput = $('cashPlanSaving');
       if (savingInput) {
         savingInput.max = String(nums.available);
         const safeValue = Math.min(Math.max(0, Number(savingInput.value || 0)), nums.available);
-        if (Number(savingInput.value || 0) !== safeValue) savingInput.value = safeValue;
+        if (document.activeElement !== savingInput && Number(savingInput.value || 0) !== safeValue) savingInput.value = safeValue;
         nums = getCashPlanNumbers();
       }
       if ($('cashPlanMonthLabel')) $('cashPlanMonthLabel').textContent = state.month;
@@ -4148,7 +4148,7 @@ input[type="date"]::-webkit-date-and-time-value {
       if ($('cashPlanCarryInput')) {
         $('cashPlanCarryInput').max = String(Math.max(0, nums.surplus - nums.saving));
         const carryValue = Math.min(Math.max(0, Number($('cashPlanCarryInput').value || 0)), Math.max(0, nums.surplus - nums.saving));
-        if (Number($('cashPlanCarryInput').value || 0) !== carryValue) $('cashPlanCarryInput').value = carryValue;
+        if (document.activeElement !== $('cashPlanCarryInput') && Number($('cashPlanCarryInput').value || 0) !== carryValue) $('cashPlanCarryInput').value = carryValue;
       }
       nums = getCashPlanNumbers();
       if ($('cashPlanSplitRemaining')) $('cashPlanSplitRemaining').textContent = `${fmtNum(nums.splitRemaining)} ${cur}`;
@@ -4162,6 +4162,9 @@ input[type="date"]::-webkit-date-and-time-value {
     $('cashPlanSaving')?.addEventListener('input', renderCashReservePlan);
     $('cashPlanCarryInput')?.addEventListener('input', renderCashReservePlan);
     $('cashPlanWithdrawal')?.addEventListener('input', renderCashReservePlan);
+    $('cashPlanSaving')?.addEventListener('blur', renderCashReservePlan);
+    $('cashPlanCarryInput')?.addEventListener('blur', renderCashReservePlan);
+    $('cashPlanWithdrawal')?.addEventListener('blur', renderCashReservePlan);
     $('moveAllToSavingBtn')?.addEventListener('click', () => {
       const nums = getCashPlanNumbers();
       if (!(nums.surplus > 0)) {
