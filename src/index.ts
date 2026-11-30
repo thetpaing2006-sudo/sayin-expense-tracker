@@ -1054,6 +1054,9 @@ app.get('/api/workspaces/:wsId/cash-reserve', async (c) => {
   const row = await c.env.family_expense_portal_db
     .prepare('SELECT workspace_id, tx_month, currency, saving_transfer, saving_withdrawal, carry_forward, updated_at FROM cash_reserve_plans WHERE workspace_id = ? AND tx_month = ?')
     .bind(wsId, month).first()
+  const openingCarryRow = await c.env.family_expense_portal_db
+    .prepare('SELECT COALESCE(carry_forward, 0) AS opening_carry_forward FROM cash_reserve_plans WHERE workspace_id = ? AND tx_month = ?')
+    .bind(wsId, previousMonthString(month)).first<{ opening_carry_forward: number }>()
   const reserveRow = await c.env.family_expense_portal_db
     .prepare(`SELECT COALESCE(SUM(saving_transfer - saving_withdrawal), 0) AS reserve_balance
               FROM cash_reserve_plans WHERE workspace_id = ? AND tx_month <= ? AND currency = COALESCE((SELECT currency FROM workspace_settings WHERE workspace_id = ?), 'MMK')`)
@@ -1062,7 +1065,7 @@ app.get('/api/workspaces/:wsId/cash-reserve', async (c) => {
     .prepare(`SELECT COALESCE(SUM(saving_transfer - saving_withdrawal), 0) AS opening_reserve_balance
               FROM cash_reserve_plans WHERE workspace_id = ? AND tx_month < ? AND currency = COALESCE((SELECT currency FROM workspace_settings WHERE workspace_id = ?), 'MMK')`)
     .bind(wsId, month, wsId).first<{ opening_reserve_balance: number }>()
-  return c.json({ data: { ...(row || { workspace_id: wsId, tx_month: month, currency: 'MMK', saving_transfer: 0, saving_withdrawal: 0, carry_forward: 0 }), reserve_balance: Math.max(0, Number(reserveRow?.reserve_balance || 0)), opening_reserve_balance: Math.max(0, Number(openingReserveRow?.opening_reserve_balance || 0)) } })
+  return c.json({ data: { ...(row || { workspace_id: wsId, tx_month: month, currency: 'MMK', saving_transfer: 0, saving_withdrawal: 0, carry_forward: 0 }), opening_carry_forward: Math.max(0, Number(openingCarryRow?.opening_carry_forward || 0)), reserve_balance: Math.max(0, Number(reserveRow?.reserve_balance || 0)), opening_reserve_balance: Math.max(0, Number(openingReserveRow?.opening_reserve_balance || 0)) } })
 })
 
 app.put('/api/workspaces/:wsId/cash-reserve', async (c) => {
