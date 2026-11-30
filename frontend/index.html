@@ -2666,25 +2666,43 @@ input[type="date"]::-webkit-date-and-time-value {
                 <div class="muted" id="txPoolBalanceHint" style="margin-top: 4px;">Pool Balance: -</div>
               </div>
               <div>
-                <label for="txAmount">Amount (<span id="currencyLabel">MMK</span>)</label>
-                <input type="number" id="txAmount" step="any" min="0.01" required placeholder="0" />
+                <label for="txCurrency">Currency</label>
+                <select id="txCurrency">
+                  <option value="MMK">MMK (ကျပ်)</option>
+                  <option value="THB">THB (ဘတ်)</option>
+                  <option value="SGD">SGD (စင်္ကာပူဒေါ်လာ)</option>
+                  <option value="USD">USD (အမေရိကန်ဒေါ်လာ)</option>
+                </select>
+                <div class="muted" id="txFxRateHint" style="margin-top: 4px;">Base Currency (<span id="currencyLabel">MMK</span>)</div>
               </div>
+              <div>
+                <label for="txAmount">Amount (<span id="txInputCurrencyCode">MMK</span>)</label>
+                <input type="number" id="txAmount" step="any" min="0.01" required placeholder="0" />
+                <div class="muted" id="txBasePreviewHint" style="margin-top: 4px;">= 0 MMK</div>
+              </div>
+              <div id="txExchangeRateWrap" class="hidden">
+                <label for="txExchangeRate">Rate (1 <span id="txRateFromCode">THB</span> = ? <span id="txRateToCode">MMK</span>)</label>
+                <input type="number" id="txExchangeRate" step="any" min="0.0001" placeholder="130" />
+                <div class="muted" style="margin-top: 4px;">ငွေလဲနှုန်း (ပြင်နိုင်သည်)</div>
+              </div>
+            </div>
+
+            <div class="grid-4" style="margin-bottom: 12px;">
               <div>
                 <label for="txPayment">Payment Method</label>
                 <select id="txPayment"></select>
               </div>
-              <div>
+              <div style="grid-column: span 2;">
                 <label for="txNotes">Notes</label>
                 <input type="text" id="txNotes" placeholder="Optional note" />
               </div>
-            </div>
-
-            <div class="grid-4" style="margin-bottom: 16px;">
               <div id="receiptInputWrap">
                 <label for="txReceipt">Receipt Image / PDF</label>
                 <input type="file" id="txReceipt" accept="image/*,application/pdf" />
               </div>
             </div>
+
+
 
             <div class="inline-form" style="justify-content: flex-end;">
               <button type="button" id="txCancelEditBtn">Cancel</button>
@@ -3377,10 +3395,105 @@ input[type="date"]::-webkit-date-and-time-value {
     document.querySelectorAll('.nav-tabs button').forEach((btn) => btn.addEventListener('click', () => activateTab(btn.dataset.tab, true)));
     document.querySelectorAll('.launcher-card[data-jump-tab]').forEach((card) => card.addEventListener('click', () => activateTab(card.dataset.jumpTab, true)));
 
+    const DEFAULT_FX_RATES_TO_MMK = {
+      MMK: 1,
+      THB: 130,
+      SGD: 3350,
+      USD: 4500
+    };
+    const FX_RATE_STORAGE_KEY = 'sayin_saved_fx_rates_v1';
+
+    function getSavedFxRates() {
+      try {
+        const raw = localStorage.getItem(FX_RATE_STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : {};
+        return { ...DEFAULT_FX_RATES_TO_MMK, ...(parsed && typeof parsed === 'object' ? parsed : {}) };
+      } catch {
+        return { ...DEFAULT_FX_RATES_TO_MMK };
+      }
+    }
+
+    function saveFxRate(currencyCode, rateVal) {
+      const code = String(currencyCode || 'MMK').toUpperCase();
+      const rate = Number(rateVal);
+      if (code === 'MMK' || !(rate > 0)) return;
+      try {
+        const current = getSavedFxRates();
+        current[code] = rate;
+        localStorage.setItem(FX_RATE_STORAGE_KEY, JSON.stringify(current));
+      } catch {}
+    }
+
+    function computeTxCurrencyAmounts() {
+      const baseCur = (state.settings?.currency || 'MMK').toUpperCase();
+      const nativeCur = ($('txCurrency')?.value || baseCur).toUpperCase();
+      const nativeAmt = Number($('txAmount')?.value || 0);
+      const rateInput = Number($('txExchangeRate')?.value || 0);
+      const exRate = nativeCur === baseCur ? 1 : (rateInput > 0 ? rateInput : (getSavedFxRates()[nativeCur] || 1));
+      const baseAmt = nativeCur === baseCur
+        ? nativeAmt
+        : Math.round((nativeAmt * exRate) * 100) / 100;
+      return { baseCur, nativeCur, nativeAmt, exRate, baseAmt };
+    }
+
+    function syncTxCurrencyUi(presetRate = null) {
+      const baseCur = (state.settings?.currency || 'MMK').toUpperCase();
+      const curSel = $('txCurrency');
+      if (!curSel) return;
+      const nativeCur = (curSel.value || baseCur).toUpperCase();
+      const isForeign = nativeCur !== baseCur;
+
+      if ($('txInputCurrencyCode')) $('txInputCurrencyCode').textContent = nativeCur;
+      if ($('txRateFromCode')) $('txRateFromCode').textContent = nativeCur;
+      if ($('txRateToCode')) $('txRateToCode').textContent = baseCur;
+
+      const rateWrap = $('txExchangeRateWrap');
+      const rateInput = $('txExchangeRate');
+      if (rateWrap) rateWrap.classList.toggle('hidden', !isForeign);
+
+      if (isForeign && rateInput) {
+        if (presetRate !== null && Number(presetRate) > 0) {
+          rateInput.value = String(presetRate);
+        } else if (!Number(rateInput.value) || Number(rateInput.value) === 1) {
+          const saved = getSavedFxRates()[nativeCur] || 1;
+          rateInput.value = String(saved);
+        }
+      } else if (rateInput) {
+        rateInput.value = '1';
+      }
+
+      const { nativeAmt, exRate, baseAmt } = computeTxCurrencyAmounts();
+      if ($('txFxRateHint')) {
+        $('txFxRateHint').textContent = isForeign
+          ? `1 ${nativeCur} = ${fmtNum(exRate)} ${baseCur}`
+          : `Base Currency (${baseCur})`;
+      }
+      if ($('txBasePreviewHint')) {
+        if (isForeign) {
+          $('txBasePreviewHint').textContent = nativeAmt > 0
+            ? `= ${fmtNum(baseAmt)} ${baseCur} (Pool မှ နှုတ်မည့်ပမာဏ)`
+            : `Base (${baseCur}) သို့ အလိုအလျောက် ပြောင်းပေးမည်`;
+        } else {
+          $('txBasePreviewHint').textContent = nativeAmt > 0
+            ? `${fmtNum(nativeAmt)} ${baseCur}`
+            : `Base Currency (${baseCur})`;
+        }
+      }
+    }
+
     function openTxModal(editRow = null) {
       const backdrop = $('txModalBackdrop');
       if (!backdrop) return;
+      const baseCur = (state.settings?.currency || 'MMK').toUpperCase();
       if (editRow) {
+        const rowCur = String(editRow.native_currency || baseCur).toUpperCase();
+        const rowNativeAmt = (editRow.native_amount !== null && editRow.native_amount !== undefined && Number(editRow.native_amount) > 0)
+          ? Number(editRow.native_amount)
+          : Number(editRow.amount_mmk || 0);
+        const rowRate = Number(editRow.exchange_rate) > 0
+          ? Number(editRow.exchange_rate)
+          : (rowCur !== baseCur && rowNativeAmt > 0 ? Number(editRow.amount_mmk || 0) / rowNativeAmt : 1);
+
         $('editingTxId').value = String(editRow.id);
         $('txFormTitle').textContent = 'Edit Transaction';
         $('txDate').value = normalizeIsoDate(editRow.tx_date) || new Date().toISOString().slice(0, 10);
@@ -3390,7 +3503,9 @@ input[type="date"]::-webkit-date-and-time-value {
         $('txCategory').value = editRow.category || '';
         $('txPool').value = editRow.pool_id ? String(editRow.pool_id) : '';
         updatePoolBalanceHint();
-        $('txAmount').value = editRow.amount_mmk ?? '';
+        if ($('txCurrency')) $('txCurrency').value = rowCur;
+        $('txAmount').value = rowNativeAmt || '';
+        syncTxCurrencyUi(rowRate);
         $('txPayment').value = editRow.payment_method || (state.settings?.payment_methods?.[0] || 'Cash');
         $('txNotes').value = editRow.notes || '';
         $('receiptInputWrap').classList.add('hidden');
@@ -3403,7 +3518,10 @@ input[type="date"]::-webkit-date-and-time-value {
         $('txPool').value = '';
         updateCategoryDropdown(true);
         updatePoolBalanceHint();
+        if ($('txCurrency')) $('txCurrency').value = baseCur;
         $('txAmount').value = '';
+        if ($('txExchangeRate')) $('txExchangeRate').value = '';
+        syncTxCurrencyUi();
         $('txNotes').value = '';
         $('txReceipt').value = '';
         $('receiptInputWrap').classList.remove('hidden');
@@ -4266,7 +4384,7 @@ input[type="date"]::-webkit-date-and-time-value {
             <td><span class="pill ${escapeHtml(r.entry_type)}">${escapeHtml(r.entry_type)}</span></td>
             <td>${r.pool_name ? `<span class="pill Pool">${escapeHtml(r.pool_name)}</span>` : '<span class="muted">General</span>'}</td>
             <td>${escapeHtml(r.category)}</td>
-            <td><strong>${fmtNum(r.amount_mmk)}</strong> ${escapeHtml(cur)}</td>
+            <td><strong>${fmtNum(r.amount_mmk)}</strong> ${escapeHtml(cur)}${(r.native_currency && String(r.native_currency).toUpperCase() !== cur.toUpperCase() && Number(r.native_amount) > 0) ? ` <span class="muted" style="font-size:11px;">(${fmtNum(r.native_amount)} ${escapeHtml(r.native_currency)})</span>` : ''}</td>
             <td>${escapeHtml(r.payment_method || '-')}</td>
             <td>${escapeHtml(r.notes || '-')}</td>
           </tr>
@@ -5915,7 +6033,12 @@ input[type="date"]::-webkit-date-and-time-value {
                 <td><span class="pill ${escapeHtml(r.entry_type)}">${escapeHtml(r.entry_type)}</span></td>
                 <td>${r.pool_name ? `<span class="pill Pool">${escapeHtml(r.pool_name)}</span>` : '<span class="muted">General</span>'}</td>
                 <td>${escapeHtml(r.category)}</td>
-                <td><strong>${fmtNum(r.amount_mmk)}</strong> ${escapeHtml(cur)}</td>
+                <td>
+                  <strong>${fmtNum(r.amount_mmk)}</strong> ${escapeHtml(cur)}
+                  ${(r.native_currency && String(r.native_currency).toUpperCase() !== cur.toUpperCase() && Number(r.native_amount) > 0)
+                    ? `<div class="muted" style="font-size: 11px; margin-top: 2px;">${fmtNum(r.native_amount)} ${escapeHtml(r.native_currency)} @ ${fmtNum(r.exchange_rate || 1)}</div>`
+                    : ''}
+                </td>
                 <td>${escapeHtml(r.payment_method || '-')}</td>
                 <td>${escapeHtml(r.notes || '-')}</td>
                 <td>${r.receipt_key ? `<button type="button" class="small view-receipt-btn" data-receipt-key="${escapeHtml(r.receipt_key)}">View</button>` : '-'}</td>
@@ -6379,7 +6502,26 @@ input[type="date"]::-webkit-date-and-time-value {
         const poolVal = $('txPool').value;
         const txDateVal = $('txDate').value;
         const txMonth = getMonthFromDate(txDateVal);
-        const payload = { tx_date: txDateVal, member_name: $('txMember').value, entry_type: $('txType').value, category: $('txCategory').value, amount_mmk: Number($('txAmount').value), payment_method: $('txPayment').value, notes: $('txNotes').value.trim(), pool_id: poolVal ? Number(poolVal) : null };
+        const { baseCur, nativeCur, nativeAmt, exRate, baseAmt } = computeTxCurrencyAmounts();
+        if (!(nativeAmt > 0) || !(baseAmt > 0)) {
+          throw new Error('ပမာဏနှင့် ငွေလဲနှုန်းကို မှန်ကန်စွာ ဖြည့်သွင်းပါ');
+        }
+        if (nativeCur !== baseCur) {
+          saveFxRate(nativeCur, exRate);
+        }
+        const payload = {
+          tx_date: txDateVal,
+          member_name: $('txMember').value,
+          entry_type: $('txType').value,
+          category: $('txCategory').value,
+          amount_mmk: baseAmt,
+          native_currency: nativeCur,
+          native_amount: nativeAmt,
+          exchange_rate: exRate,
+          payment_method: $('txPayment').value,
+          notes: $('txNotes').value.trim(),
+          pool_id: poolVal ? Number(poolVal) : null
+        };
 
         if (editId) {
           await apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/transactions/${editId}`, { method: 'PATCH', body: JSON.stringify(payload) });
@@ -6411,14 +6553,23 @@ input[type="date"]::-webkit-date-and-time-value {
       finally { btn.disabled = false; }
     });
 
+    $('txCurrency')?.addEventListener('change', () => {
+      const baseCur = (state.settings?.currency || 'MMK').toUpperCase();
+      const chosen = ($('txCurrency')?.value || baseCur).toUpperCase();
+      const preset = chosen === baseCur ? 1 : (getSavedFxRates()[chosen] || 1);
+      syncTxCurrencyUi(preset);
+    });
+    $('txAmount')?.addEventListener('input', () => syncTxCurrencyUi());
+    $('txExchangeRate')?.addEventListener('input', () => syncTxCurrencyUi());
+
     $('txSearch').addEventListener('input', renderTransactions);
     $('txTypeFilter').addEventListener('change', renderTransactions);
 
     $('exportCsvBtn').addEventListener('click', () => {
       const rows = getFilteredTransactions();
       if (!rows.length) { toast('No rows to export', 'error'); return; }
-      const headers = ['Date', 'Member', 'Type', 'BudgetPool', 'Category', 'Amount', 'PaymentMethod', 'Notes'];
-      const csv = [headers.join(','), ...rows.map((r) => [normalizeIsoDate(r.tx_date) || r.tx_date, r.member_name, r.entry_type, r.pool_name || '', r.category, r.amount_mmk, r.payment_method || '', r.notes || ''].map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','))].join('\n');
+      const headers = ['Date', 'Member', 'Type', 'BudgetPool', 'Category', 'BaseAmount_MMK', 'NativeCurrency', 'NativeAmount', 'ExchangeRate', 'PaymentMethod', 'Notes'];
+      const csv = [headers.join(','), ...rows.map((r) => [normalizeIsoDate(r.tx_date) || r.tx_date, r.member_name, r.entry_type, r.pool_name || '', r.category, r.amount_mmk, r.native_currency || cur, r.native_amount ?? r.amount_mmk, r.exchange_rate ?? 1, r.payment_method || '', r.notes || ''].map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','))].join('\n');
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' }));
       a.download = `sayin-${state.wsId}-${state.month}.csv`;
