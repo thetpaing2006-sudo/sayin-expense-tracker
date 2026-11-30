@@ -2403,7 +2403,8 @@ input[type="date"]::-webkit-date-and-time-value {
                   <div><label>Opening Carry Forward (Non-Reserve)</label><div class="val" id="cashPlanOpening">0 MMK</div></div>
                   <div><label>Opening Saving Reserve</label><div class="val" id="cashPlanOpeningReserve">0 MMK</div></div>
                   <div><label>Current Month Surplus</label><div class="val inc" id="cashPlanAvailable">0 MMK</div></div>
-                  <div><label>Saving Reserve Balance</label><div class="val" id="cashPlanReserveBalance">0 MMK</div></div>
+                  <div><label>Closing Saving Reserve Balance</label><div class="val" id="cashPlanReserveBalance">0 MMK</div></div>
+                  <div><label>Reserve After Pool Funding</label><div class="val" id="cashPlanReserveAfterFunding">0 MMK</div></div>
                   <div><label>Use from Saving Reserve</label><input type="number" id="cashPlanWithdrawal" min="0" max="0" step="any" value="0" placeholder="0" /></div>
                   <div><label>Move to Saving Reserve</label><input type="number" id="cashPlanSaving" min="0" max="0" step="any" value="0" placeholder="0" /></div>
                   <div><label>Carry Forward to Next Month</label><div class="val" id="cashPlanCarry">0 MMK</div></div>
@@ -4061,6 +4062,7 @@ input[type="date"]::-webkit-date-and-time-value {
       const currentPlan = getCashReservePlan(state.wsId, state.month);
       const opening = getCashReservePlan(state.wsId, getPreviousMonthStr(state.month)).carryForward;
       const reserveBalance = Math.max(0, Number(currentPlan.reserveBalance || 0));
+      const openingReserve = Math.max(0, Number(currentPlan.openingReserveBalance || 0));
       // The auto-created Saving Reserve transaction is already represented by savingTransfer;
       // exclude it here so Save does not reduce the same surplus twice.
       const existingReserveSaving = Math.max(0, Number(currentPlan.savingTransfer || 0));
@@ -4076,13 +4078,14 @@ input[type="date"]::-webkit-date-and-time-value {
       const unallocatedIncome = Math.max(0, income - plannedPools);
       const surplus = Math.max(0, unallocatedIncome + unusedPoolBalance - effectiveSaving);
       const withdrawalInput = Math.max(0, Number($('cashPlanWithdrawal')?.value || currentPlan.savingWithdrawal || 0));
-      const withdrawal = Math.min(withdrawalInput, reserveBalance);
+      // Current-month Pool gaps may use prior-month actual reserve only.
+      const withdrawal = Math.min(withdrawalInput, openingReserve);
       // A reserve withdrawal is a separate funding source for Pool allocation;
       // it must not be added back into this month's surplus or moved to reserve again.
       const available = opening + surplus;
       const savingInput = Math.max(0, Number($('cashPlanSaving')?.value || currentPlan.savingTransfer || 0));
       const saving = Math.min(savingInput, available);
-      return { cur, opening, surplus, reserveBalance, withdrawal, available, saving, carry: Math.max(0, available - saving) };
+      return { cur, opening, surplus, reserveBalance, openingReserve, withdrawal, available, saving, carry: Math.max(0, available - saving) };
     }
 
     function renderCashReservePlan() {
@@ -4094,8 +4097,8 @@ input[type="date"]::-webkit-date-and-time-value {
       let nums = getCashPlanNumbers();
       const withdrawalInput = $('cashPlanWithdrawal');
       if (withdrawalInput) {
-        withdrawalInput.max = String(nums.reserveBalance);
-        const safeWithdrawal = Math.min(Math.max(0, Number(withdrawalInput.value || 0)), nums.reserveBalance);
+        withdrawalInput.max = String(nums.openingReserve);
+        const safeWithdrawal = Math.min(Math.max(0, Number(withdrawalInput.value || 0)), nums.openingReserve);
         if (Number(withdrawalInput.value || 0) !== safeWithdrawal) withdrawalInput.value = safeWithdrawal;
       }
       const savingInput = $('cashPlanSaving');
@@ -4110,8 +4113,9 @@ input[type="date"]::-webkit-date-and-time-value {
       if ($('cashPlanOpeningReserve')) $('cashPlanOpeningReserve').textContent = `${fmtNum(plan.openingReserveBalance || 0)} ${cur}`;
       if ($('cashPlanAvailable')) $('cashPlanAvailable').textContent = `${fmtNum(nums.surplus)} ${cur}`;
       if ($('cashPlanReserveBalance')) $('cashPlanReserveBalance').textContent = `${fmtNum(nums.reserveBalance)} ${cur}`;
+      if ($('cashPlanReserveAfterFunding')) $('cashPlanReserveAfterFunding').textContent = `${fmtNum(Math.max(0, nums.openingReserve - nums.withdrawal))} ${cur}`;
       if ($('cashPlanCarry')) $('cashPlanCarry').textContent = `${fmtNum(nums.carry)} ${cur}`;
-      if ($('cashPlanFormula')) $('cashPlanFormula').textContent = `Income − Expense − Other Saving = unused envelope surplus ${fmtNum(nums.surplus)}; Opening Carry Forward ${fmtNum(nums.opening)} + Surplus − Move to Reserve ${fmtNum(nums.saving)} = Next Month Surplus ${fmtNum(nums.carry)}`;
+      if ($('cashPlanFormula')) $('cashPlanFormula').textContent = `Prior-month Reserve ${fmtNum(nums.openingReserve)} − Pool withdrawal ${fmtNum(nums.withdrawal)} = ${fmtNum(Math.max(0, nums.openingReserve - nums.withdrawal))}; Unallocated Income + unused envelope balance − Move to Reserve = Next Month Surplus ${fmtNum(nums.carry)}`;
       if ($('cashPlanStatus')) {
         $('cashPlanStatus').textContent = nums.saving > 0 ? `Saving ${fmtNum(nums.saving)} ${cur} + Carry Forward` : 'Carry Forward';
         $('cashPlanStatus').className = `pill ${nums.saving > 0 ? 'Saving' : 'Income'}`;
@@ -4309,8 +4313,9 @@ input[type="date"]::-webkit-date-and-time-value {
         toast('Income ထက်ပိုသော Pool budget ကို Save မလုပ်နိုင်ပါ။ Saving Reserve auto-withdraw အတွက် Allow ကို အရင်ရွေးပါ', 'error');
         return;
       }
-      if (additionalWithdrawal > Number(currentPlan.reserveBalance || 0) + 0.000001) {
-        toast(`Pool allocation gap ${fmtNum(requiredWithdrawal)} ${state.settings?.currency || 'MMK'} အတွက် Saving Reserve တွင် လက်ကျန် ${fmtNum(currentPlan.reserveBalance || 0)} သာရှိပါသည်`, 'error');
+      const openingReserve = Math.max(0, Number(currentPlan.openingReserveBalance || 0));
+      if (additionalWithdrawal > openingReserve + 0.000001) {
+        toast(`Pool allocation gap ${fmtNum(requiredWithdrawal)} ${state.settings?.currency || 'MMK'} အတွက် အရင်လ Saving Reserve တွင် လက်ကျန် ${fmtNum(openingReserve)} သာရှိပါသည်`, 'error');
         return;
       }
       if (btn) { btn.disabled = true; btn.textContent = 'Saving All...'; }
