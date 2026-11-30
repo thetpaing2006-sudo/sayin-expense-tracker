@@ -1666,6 +1666,12 @@ input[type="date"]::-webkit-date-and-time-value {
       margin-top: 2px;
       box-shadow: 0 14px 30px rgba(2, 8, 20, 0.48);
     }
+    #tab-dashboard .kpi-grid > #dashDrilldownCard {
+      grid-column: 1 / -1;
+      width: 100%;
+      min-width: 0;
+      max-width: 100%;
+    }
     [data-theme="light"] .inline-card-panel {
       background: #ffffff;
       border-color: rgba(2, 132, 199, 0.48);
@@ -7527,6 +7533,7 @@ input[type="date"]::-webkit-date-and-time-value {
             el.dataset.inlineBound = '1';
             const toggle = (e) => {
               e.stopImmediatePropagation();
+              closeDashboardDrilldown();
               setDashboardDrillSelection(el, gridEl);
 
               // Saving is a transaction-only drilldown. It must not use the
@@ -7634,6 +7641,14 @@ input[type="date"]::-webkit-date-and-time-value {
           _lastInlineMobile = nowMobile;
           bindAllCardGrids();
         }
+      });
+
+      document.addEventListener('click', (e) => {
+        const drillCard = $('dashDrilldownCard');
+        if (!drillCard || drillCard.classList.contains('hidden')) return;
+        const target = e.target instanceof Element ? e.target : null;
+        if (target?.closest('#dashDrilldownCard, #tab-dashboard .kpi-grid')) return;
+        closeDashboardDrilldown();
       });
 
       if (document.readyState === 'loading') {
