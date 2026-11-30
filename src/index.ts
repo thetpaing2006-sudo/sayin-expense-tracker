@@ -389,8 +389,8 @@ async function getMonthCloseSnapshot(db: D1Database, wsId: string, month: string
   const currencyRow = await db.prepare('SELECT currency FROM workspace_settings WHERE workspace_id = ?').bind(wsId).first<{ currency: string }>()
   const currency = String(currencyRow?.currency || 'MMK').toUpperCase()
   const funding = await getPoolFundingLimit(db, wsId, month)
-  const pools = await getPoolsWithBalances(db, wsId, month)
-  const reservePlan = await db.prepare('SELECT saving_transfer FROM cash_reserve_plans WHERE workspace_id = ? AND tx_month = ?').bind(wsId, month).first<{ saving_transfer: number }>()
+  const pools = await getPoolsWithBalances(db, wsId, 0, month)
+  const reservePlan = await db.prepare('SELECT saving_transfer, carry_forward FROM cash_reserve_plans WHERE workspace_id = ? AND tx_month = ?').bind(wsId, month).first<{ saving_transfer: number; carry_forward: number }>()
   const manualSavingRow = await db.prepare(`SELECT COALESCE(SUM(amount_mmk), 0) AS manual_saving
                                              FROM transactions
                                              WHERE workspace_id = ? AND tx_month = ? AND entry_type = 'Saving'
@@ -410,22 +410,25 @@ async function getMonthCloseSnapshot(db: D1Database, wsId: string, month: string
   const manualSaving = Math.max(0, Number(manualSavingRow?.manual_saving || 0))
   const totalExpense = Math.max(0, Number(expenseRow?.total_expense || 0))
   const nonPoolExpense = Math.max(0, totalExpense - totalPoolSpent)
-  const savingAllocations = reserveDeposit + manualSaving
+  const currentSurplus = Math.max(0, funding.total - totalExpense - manualSaving)
+  const plannedCarryForward = Math.max(0, Number(reservePlan?.carry_forward || 0))
+  const splitRemaining = Math.max(0, currentSurplus - reserveDeposit - plannedCarryForward)
   return {
     currency,
     totalIncome: funding.income,
     approvedReserveWithdrawal: funding.savingWithdrawal,
     totalPoolAllocation,
     totalPoolSpent,
+    totalExpense,
     poolBalance,
     unallocatedFunding,
     reserveDeposit,
     manualSaving,
     nonPoolExpense,
-    // Allocation is only an envelope assignment. The cash result must use
-    // total actual spending so overspent Pools cannot be masked by positive
-    // balances in other Pools.
-    nextMonthSurplus: Math.max(0, funding.total - totalExpense - savingAllocations),
+    currentSurplus,
+    plannedCarryForward,
+    splitRemaining,
+    nextMonthSurplus: plannedCarryForward,
     pools: pools.map((pool: any) => ({ id: Number(pool.id), pool_name: pool.pool_name, allocated: Number(pool.available_budget || pool.allocated_amount || 0), spent: Number(pool.spent_amount || 0), remaining: Math.max(0, Number(pool.remaining_balance || 0)) }))
   }
 }
@@ -1168,6 +1171,9 @@ app.post('/api/workspaces/:wsId/month-close', async (c) => {
     return c.json({ success: true, already_closed: true, data: { month, snapshot, closing: existing } })
   }
   const snapshot = await getMonthCloseSnapshot(db, wsId, month)
+  if (snapshot.splitRemaining > 0.000001) {
+    return c.json({ error: `Surplus split is incomplete. ${snapshot.splitRemaining} remains unallocated.` }, 400)
+  }
   const nextDate = new Date(`${month}-01T00:00:00Z`)
   nextDate.setUTCMonth(nextDate.getUTCMonth() + 1)
   const nextMonth = nextDate.toISOString().slice(0, 7)
