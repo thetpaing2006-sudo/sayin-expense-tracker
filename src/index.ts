@@ -32,6 +32,7 @@ const DEFAULT_CATEGORIES: Array<{ name: string; entry_type: string }> = [
   { name: 'Health', entry_type: 'Expense' },
   { name: 'Emergency Saving', entry_type: 'Saving' },
   { name: 'Investment', entry_type: 'Saving' },
+  { name: 'Saving Withdrawal', entry_type: 'Saving' },
 ]
 
 const DEFAULT_POOLS: Array<{ pool_name: string; default_amount: number; color_tag: string }> = [
@@ -393,10 +394,11 @@ async function getMonthCloseSnapshot(db: D1Database, wsId: string, month: string
   const funding = await getPoolFundingLimit(db, wsId, month)
   const pools = await getPoolsWithBalances(db, wsId, 0, month)
   const reservePlan = await db.prepare('SELECT saving_transfer, carry_forward FROM cash_reserve_plans WHERE workspace_id = ? AND tx_month = ?').bind(wsId, month).first<{ saving_transfer: number; carry_forward: number }>()
-  const manualSavingRow = await db.prepare(`SELECT COALESCE(SUM(amount_mmk), 0) AS manual_saving
+  const manualSavingRow = await db.prepare(`SELECT COALESCE(SUM(CASE WHEN category = 'Saving Withdrawal' THEN -amount_mmk ELSE amount_mmk END), 0) AS manual_saving
                                              FROM transactions
                                              WHERE workspace_id = ? AND tx_month = ? AND entry_type = 'Saving'
                                                AND category <> 'Saving Reserve'
+                                               AND COALESCE(notes, '') NOT LIKE '%[Sayin Cash Reserve]%'
                                                AND COALESCE(NULLIF(UPPER(native_currency), 'MMK'), NULLIF(UPPER(currency), ''), 'MMK') = ?`)
     .bind(wsId, month, currency).first<{ manual_saving: number }>()
   const expenseRow = await db.prepare(`SELECT COALESCE(SUM(amount_mmk), 0) AS total_expense
@@ -1491,6 +1493,10 @@ app.get('/api/workspaces/:wsId/categories', async (c) => {
   if (!(await hasWorkspaceAccess(c.env.family_expense_portal_db, wsId, user))) return c.json({ error: 'Forbidden' }, 403)
 
   await ensureBudgetPoolSchema(c.env.family_expense_portal_db)
+  await c.env.family_expense_portal_db.prepare(`
+    INSERT OR IGNORE INTO categories (workspace_id, user_id, name, entry_type, is_active)
+    VALUES (?, ?, 'Saving Withdrawal', 'Saving', 1)
+  `).bind(wsId, user.id).run()
   const entryType = c.req.query('entry_type')
   const includeInactive = c.req.query('include_inactive') === '1'
 
@@ -1911,7 +1917,7 @@ app.get('/api/workspaces/:wsId/summary', async (c) => {
       `SELECT
          COALESCE(SUM(CASE WHEN t.entry_type = 'Income' THEN t.amount_mmk ELSE 0 END), 0) AS total_income,
          COALESCE(SUM(CASE WHEN t.entry_type = 'Expense' THEN t.amount_mmk ELSE 0 END), 0) AS total_expense,
-         COALESCE(SUM(CASE WHEN t.entry_type = 'Saving' THEN t.amount_mmk ELSE 0 END), 0) AS total_saving
+         COALESCE(SUM(CASE WHEN t.entry_type = 'Saving' THEN CASE WHEN t.category = 'Saving Withdrawal' THEN -t.amount_mmk ELSE t.amount_mmk END ELSE 0 END), 0) AS total_saving
        FROM transactions t
        LEFT JOIN workspace_settings ws ON ws.workspace_id = t.workspace_id
        WHERE t.workspace_id = ? AND t.tx_month = ?
