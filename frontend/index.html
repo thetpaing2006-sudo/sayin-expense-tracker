@@ -2414,8 +2414,12 @@ input[type="date"]::-webkit-date-and-time-value {
                   <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
                     <button type="button" class="small" id="moveAllToSavingBtn" style="min-width:170px;">Move All to Saving Reserve</button>
                     <button type="button" class="small primary" id="saveCashPlanBtn">Save Surplus Plan</button>
+                    <button type="button" class="small" id="previewMonthCloseBtn">Preview Month Close</button>
+                    <button type="button" class="small primary" id="closeMonthBtn">Close Month & Carry Forward</button>
+                    <button type="button" class="small hidden" id="reopenMonthBtn">Reopen Month</button>
                   </div>
                 </div>
+                <div class="muted" id="monthCloseStatus" style="margin-top:8px;"></div>
               </div>
 
               <form id="createPoolForm" class="grid-4" style="margin-bottom: 16px; align-items: end;">
@@ -4146,6 +4150,48 @@ input[type="date"]::-webkit-date-and-time-value {
       toast(`Saved: ${fmtNum(nums.saving)} ${nums.cur} to reserve; ${fmtNum(nums.carry)} ${nums.cur} carried forward`, 'success');
     });
 
+    async function refreshMonthCloseStatus(showPreview = false) {
+      if (!state.wsId || !state.month) return null;
+      try {
+        const result = await apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/month-close?month=${encodeURIComponent(state.month)}`);
+        const data = result?.data || {};
+        const snapshot = data.snapshot || {};
+        const cur = state.settings?.currency || 'MMK';
+        const status = $('monthCloseStatus');
+        if (status) status.textContent = data.closed
+          ? `Closed: Pool balance ${fmtNum(Number(data.closing?.pool_balance || 0))} ${cur} carried to next month as Surplus.`
+          : `Preview: Funding balance ${fmtNum(Number(snapshot.unallocatedFunding || 0))} ${cur}; Pool envelope balance ${fmtNum(Number(snapshot.poolBalance || 0))} ${cur}; Next Month Surplus ${fmtNum(Number(snapshot.nextMonthSurplus || 0))} ${cur}`;
+        $('closeMonthBtn')?.classList.toggle('hidden', Boolean(data.closed));
+        $('reopenMonthBtn')?.classList.toggle('hidden', !data.closed);
+        if (showPreview) toast(`Month close preview: ${fmtNum(Number(snapshot.nextMonthSurplus || 0))} ${cur} will carry forward`, 'info');
+        return data;
+      } catch (err) {
+        if (showPreview) toast(err.message || 'Month close preview failed', 'error');
+        return null;
+      }
+    }
+
+    $('previewMonthCloseBtn')?.addEventListener('click', () => refreshMonthCloseStatus(true));
+    $('closeMonthBtn')?.addEventListener('click', async () => {
+      if (!confirm(`${state.month} ကို Close လုပ်ပြီး Pool leftover ကို နောက်လ Surplus အဖြစ် သိမ်းမလား?`)) return;
+      try {
+        const result = await apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/month-close`, { method: 'POST', body: JSON.stringify({ month: state.month }) });
+        const surplus = Number(result?.data?.snapshot?.nextMonthSurplus || 0);
+        await loadWorkspaceDetails({ force: true });
+        await refreshMonthCloseStatus();
+        toast(`Closed ${state.month}: ${fmtNum(surplus)} ${state.settings?.currency || 'MMK'} ကို နောက်လ Surplus အဖြစ် သိမ်းပြီးပါပြီ`, 'success');
+      } catch (err) { toast(err.message || 'Month close failed', 'error'); }
+    });
+    $('reopenMonthBtn')?.addEventListener('click', async () => {
+      if (!confirm(`${state.month} ကို Reopen လုပ်မလား?`)) return;
+      try {
+        await apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/month-close?month=${encodeURIComponent(state.month)}`, { method: 'DELETE' });
+        await loadWorkspaceDetails({ force: true });
+        await refreshMonthCloseStatus();
+        toast(`${state.month} ကို Reopen လုပ်ပြီးပါပြီ`, 'success');
+      } catch (err) { toast(err.message || 'Reopen failed', 'error'); }
+    });
+
     function getPoolFundingSnapshot() {
       const vm = typeof buildMonthlyViewModel === 'function'
         ? buildMonthlyViewModel()
@@ -4203,6 +4249,7 @@ input[type="date"]::-webkit-date-and-time-value {
       syncPoolBulkButtons();
       renderCashReservePlan();
       renderAdjustmentLog(cur);
+      refreshMonthCloseStatus();
 
       const tbody = $('poolManageTableBody');
       if (!tbody) return;
