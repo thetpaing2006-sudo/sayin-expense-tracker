@@ -3805,11 +3805,10 @@ input[type="date"]::-webkit-date-and-time-value {
       const available = Math.max(0, income - expense - saving);
       const isSavingWithdrawal = typeVal === 'Saving' && category === 'saving withdrawal';
       const projected = typeVal === 'Income' ? available + amount : isSavingWithdrawal ? available + amount : available - amount;
-      const manualSavingAvailable = (state.transactions || []).reduce((sum, tx) => {
-        if (Number(tx.id) === editingId || getMonthFromDate(tx.tx_date) !== state.month || getTransactionCurrency(tx) !== String(cur).toUpperCase()) return sum;
-        if (String(tx.entry_type || '') !== 'Saving' || String(tx.category || '') === 'Saving Reserve' || String(tx.notes || '').includes('[Sayin Cash Reserve]')) return sum;
-        return sum + getSignedSavingAmount(tx);
-      }, 0);
+      let manualSavingAvailable = Math.max(0, Number(state.summary?.manual_saving_balance || 0));
+      if (editing && String(editing.entry_type || '') === 'Saving' && String(editing.category || '') !== 'Saving Reserve' && !String(editing.notes || '').includes('[Sayin Cash Reserve]') && getTransactionCurrency(editing) === String(cur).toUpperCase()) {
+        manualSavingAvailable -= getSignedSavingAmount(editing);
+      }
       const isCarry = category.includes('carry') || category.includes('forward') || category.includes('rollover');
       if (isCarry) {
         generalHintEl.innerHTML = `Available to carry forward: <strong>${fmtNum(Math.max(0, projected))} ${escapeHtml(cur)}</strong> <span class="muted">(before: ${fmtNum(available)} ${escapeHtml(cur)})</span>`;
@@ -4383,14 +4382,9 @@ input[type="date"]::-webkit-date-and-time-value {
 
     function renderPoolBalanceHistory(cur, currentTotalRemaining) {
       const rows = Array.isArray(state.poolBalanceHistory) ? state.poolBalanceHistory : [];
-      const manualSavingTotal = (state.transactions || []).reduce((sum, tx) => {
-        const txCurrency = getTransactionCurrency(tx);
-        const isManualSaving = String(tx.entry_type || '') === 'Saving' && String(tx.category || '') !== 'Saving Reserve' && !String(tx.notes || '').includes('[Sayin Cash Reserve]');
-        return isManualSaving && txCurrency === String(cur || '').toUpperCase() ? sum + getSignedSavingAmount(tx) : sum;
-      }, 0);
-      const accumulated = manualSavingTotal;
+      const accumulated = Math.max(0, Number(state.summary?.manual_saving_balance || 0));
       if ($('poolMgrAccumulatedBalance')) $('poolMgrAccumulatedBalance').textContent = `${fmtNum(accumulated)} ${cur}`;
-      if ($('poolMgrAccumulatedSub')) $('poolMgrAccumulatedSub').textContent = 'User-entered Saving transactions only';
+      if ($('poolMgrAccumulatedSub')) $('poolMgrAccumulatedSub').textContent = `Accumulated manual Saving through ${state.month} · deposits − withdrawals`;
       const body = $('poolBalanceHistoryBody');
       if (body) {
         body.innerHTML = rows.length ? rows.map((row) => `
@@ -7259,12 +7253,11 @@ input[type="date"]::-webkit-date-and-time-value {
         };
         if (payload.entry_type === 'Saving' && payload.category === 'Saving Withdrawal') {
           const targetCurrency = String(currency || state.settings?.currency || 'MMK').toUpperCase();
-          const manualSavingBalance = (state.transactions || []).reduce((sum, tx) => {
-            if (Number(tx.id) === Number(editId || 0)) return sum;
-            if (getMonthFromDate(tx.tx_date) !== txMonth || getTransactionCurrency(tx) !== targetCurrency) return sum;
-            if (String(tx.entry_type || '') !== 'Saving' || String(tx.category || '') === 'Saving Reserve' || String(tx.notes || '').includes('[Sayin Cash Reserve]')) return sum;
-            return sum + getSignedSavingAmount(tx);
-          }, 0);
+          let manualSavingBalance = Math.max(0, Number(state.summary?.manual_saving_balance || 0));
+          const editingTx = (state.transactions || []).find((tx) => Number(tx.id) === Number(editId || 0));
+          if (editingTx && String(editingTx.entry_type || '') === 'Saving' && String(editingTx.category || '') !== 'Saving Reserve' && !String(editingTx.notes || '').includes('[Sayin Cash Reserve]') && getTransactionCurrency(editingTx) === targetCurrency) {
+            manualSavingBalance -= getSignedSavingAmount(editingTx);
+          }
           if (amount > Math.max(0, manualSavingBalance) + 0.000001) {
             throw new Error(`Manual Saving ထဲမှာ ${fmtNum(Math.max(0, manualSavingBalance))} ${targetCurrency} ပဲရှိလို့ ${fmtNum(amount)} ${targetCurrency} ထုတ်မရပါ`);
           }
