@@ -2014,7 +2014,7 @@ input[type="date"]::-webkit-date-and-time-value {
                 <div class="val exp" id="kpiExpense">0</div>
                 <div class="sub" id="kpiExpenseSub">Period outflow</div>
               </div>
-              <div class="kpi sav-border" id="kpiSavingCard">
+              <div class="kpi sav-border" id="kpiSavingCard" role="button" tabindex="0" title="Click to inspect Saving transactions" style="cursor:pointer;">
                 <div class="kpi-head-row">
                   <div class="label" id="kpiSavingLabel">Total Saving</div>
                   <span class="kpi-tag" id="kpiSavingTag">Reserve</span>
@@ -4511,6 +4511,7 @@ input[type="date"]::-webkit-date-and-time-value {
         } catch { baseList = []; }
       }
       const matched = baseList.filter((tx) => {
+        if (filter.currency && getTransactionCurrency(tx) !== String(filter.currency).toUpperCase()) return false;
         if (filter.entryType && tx.entry_type !== filter.entryType) return false;
         if (filter.poolId !== undefined && filter.poolId !== null) {
           const txPid = tx.pool_id !== null && tx.pool_id !== undefined && tx.pool_id !== '' ? Number(tx.pool_id) : null;
@@ -5613,7 +5614,13 @@ input[type="date"]::-webkit-date-and-time-value {
       $('kpiPoolAllocated').textContent = `${fmtNum(totalAllocated)} ${cur}`;
       $('kpiExpense').textContent = `${fmtNum(displayExpense)} ${cur}`;
       if ($('kpiSaving')) $('kpiSaving').textContent = `${fmtNum(displaySaving)} ${cur}`;
-      if ($('kpiSavingSub')) $('kpiSavingSub').textContent = 'Saving Reserve / period saving';
+      if ($('kpiSavingSub')) $('kpiSavingSub').textContent = 'Click to view Saving transactions';
+      const savingCard = $('kpiSavingCard');
+      if (savingCard) {
+        const openSavingTransactions = () => showDashboardDrilldown({ title: `Saving Transactions (${periodLabel})`, entryType: 'Saving', currency: cur });
+        savingCard.onclick = openSavingTransactions;
+        savingCard.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openSavingTransactions(); } };
+      }
       $('kpiPoolRemaining').textContent = `${fmtNum(totalRemaining)} ${cur}`;
       $('kpiPoolRemaining').className = `val ${totalRemaining < 0 ? 'exp' : totalRemaining === 0 ? 'warn' : 'inc'}`;
       if ($('kpiPoolRemTag')) {
