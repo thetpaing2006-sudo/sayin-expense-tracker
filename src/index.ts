@@ -5,7 +5,6 @@ type Bindings = {
   family_expense_portal_db: D1Database
   family_expense_receipts: R2Bucket
   APPS_SCRIPT_MAIL_URL?: string
-  MAIL_RELAY_SECRET?: string
   RESEND_API_KEY?: string
   RESEND_FROM_EMAIL?: string
 }
@@ -136,6 +135,22 @@ async function ensureBudgetPoolSchema(db: D1Database) {
   }
 
   try {
+    await db.prepare("ALTER TABLE transactions ADD COLUMN currency TEXT NOT NULL DEFAULT 'MMK'").run()
+  } catch {
+    // Column already exists
+  }
+  // Existing rows predate the per-transaction currency column. They used the workspace currency.
+  try {
+    await db.prepare(`
+      UPDATE transactions
+      SET currency = COALESCE((SELECT NULLIF(UPPER(ws.currency), '') FROM workspace_settings ws WHERE ws.workspace_id = transactions.workspace_id), 'MMK')
+      WHERE currency IS NULL OR currency = 'MMK'
+    `).run()
+  } catch {
+    // Keep legacy rows readable if the backfill cannot run during deployment.
+  }
+
+  try {
     await db.prepare('ALTER TABLE transactions ADD COLUMN native_amount REAL').run()
   } catch {
     // Column already exists
@@ -146,19 +161,6 @@ async function ensureBudgetPoolSchema(db: D1Database) {
   } catch {
     // Column already exists
   }
-
-  await db
-    .prepare(
-      `CREATE TABLE IF NOT EXISTS pool_ledger (
-         workspace_id TEXT NOT NULL,
-         tx_month TEXT NOT NULL,
-         rollovers_json TEXT NOT NULL DEFAULT '{}',
-         adjustments_json TEXT NOT NULL DEFAULT '[]',
-         updated_at TEXT DEFAULT (datetime('now')),
-         PRIMARY KEY (workspace_id, tx_month)
-       )`
-    )
-    .run()
 
   poolSchemaReady = true
 }
@@ -506,7 +508,7 @@ app.post('/api/auth/forgot-password', async (c) => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        secret: c.env.MAIL_RELAY_SECRET || 'SAYIN_MAIL_RELAY_2026_SECRET',
+        secret: 'SAYIN_MAIL_RELAY_2026_SECRET',
         to: email,
         code: resetCode,
         subject: 'Sayin Password Reset Code',
@@ -756,7 +758,7 @@ app.post('/api/workspaces/:wsId/invites', async (c) => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        secret: c.env.MAIL_RELAY_SECRET || 'SAYIN_MAIL_RELAY_2026_SECRET',
+        secret: 'SAYIN_MAIL_RELAY_2026_SECRET',
         to: email,
         subject,
         html: htmlBody,
@@ -842,8 +844,8 @@ app.get('/api/workspaces/:wsId/pool-ledger', async (c) => {
   const wsId = String(c.req.param('wsId') || '').trim()
   const month = String(c.req.query('month') || '').trim()
 
-  if (!wsId || !month) {
-    return c.json({ error: 'Workspace ID and month are required' }, 400)
+  if (!wsId) {
+    return c.json({ error: 'Workspace ID is required' }, 400)
   }
 
   if (!(await hasWorkspaceAccess(c.env.family_expense_portal_db, wsId, user))) {
@@ -851,59 +853,13 @@ app.get('/api/workspaces/:wsId/pool-ledger', async (c) => {
   }
 
   await ensureBudgetPoolSchema(c.env.family_expense_portal_db)
-  const row = await c.env.family_expense_portal_db
-    .prepare('SELECT rollovers_json, adjustments_json FROM pool_ledger WHERE workspace_id = ? AND tx_month = ?')
-    .bind(wsId, month)
-    .first<{ rollovers_json: string; adjustments_json: string }>()
 
   return c.json({
     data: {
       workspace_id: wsId,
       month,
-      rollovers: row?.rollovers_json ? JSON.parse(row.rollovers_json) : {},
-      adjustments: row?.adjustments_json ? JSON.parse(row.adjustments_json) : [],
-    },
-  })
-})
-
-app.put('/api/workspaces/:wsId/pool-ledger', async (c) => {
-  const user = c.get('user')
-  const wsId = String(c.req.param('wsId') || '').trim()
-  const month = String(c.req.query('month') || '').trim()
-
-  if (!wsId || !month) {
-    return c.json({ error: 'Workspace ID and month are required' }, 400)
-  }
-
-  if (!(await hasWorkspaceAccess(c.env.family_expense_portal_db, wsId, user))) {
-    return c.json({ error: 'Forbidden' }, 403)
-  }
-
-  await ensureBudgetPoolSchema(c.env.family_expense_portal_db)
-  const body = await c.req.json().catch(() => ({}))
-  const rollovers = body.rollovers && typeof body.rollovers === 'object' ? body.rollovers : {}
-  const adjustments = Array.isArray(body.adjustments) ? body.adjustments : []
-
-  await c.env.family_expense_portal_db
-    .prepare(
-      `INSERT INTO pool_ledger (workspace_id, tx_month, rollovers_json, adjustments_json, updated_at)
-       VALUES (?, ?, ?, ?, datetime('now'))
-       ON CONFLICT(workspace_id, tx_month)
-       DO UPDATE SET
-         rollovers_json = excluded.rollovers_json,
-         adjustments_json = excluded.adjustments_json,
-         updated_at = datetime('now')`
-    )
-    .bind(wsId, month, JSON.stringify(rollovers), JSON.stringify(adjustments))
-    .run()
-
-  return c.json({
-    success: true,
-    data: {
-      workspace_id: wsId,
-      month,
-      rollovers,
-      adjustments,
+      rollovers: {},
+      adjustments: [],
     },
   })
 })
@@ -1269,29 +1225,6 @@ app.patch('/api/workspaces/:wsId/categories/:id', async (c) => {
   return c.json({ success: true, data: updated })
 })
 
-app.delete('/api/workspaces/:wsId/categories/:id', async (c) => {
-  const user = c.get('user')
-  const wsId = c.req.param('wsId')
-  const id = Number(c.req.param('id'))
-  if (!(await hasWorkspaceAccess(c.env.family_expense_portal_db, wsId, user))) {
-    return c.json({ error: 'Forbidden' }, 403)
-  }
-  if (!id) return c.json({ error: 'Invalid category id' }, 400)
-
-  const existing = await c.env.family_expense_portal_db
-    .prepare('SELECT id FROM categories WHERE id = ? AND workspace_id = ?')
-    .bind(id, wsId)
-    .first()
-  if (!existing) return c.json({ error: 'Category not found' }, 404)
-
-  await c.env.family_expense_portal_db
-    .prepare('UPDATE categories SET is_active = 0 WHERE id = ? AND workspace_id = ?')
-    .bind(id, wsId)
-    .run()
-
-  return c.json({ success: true, deleted_id: id })
-})
-
 app.get('/api/workspaces/:wsId/transactions', async (c) => {
   const user = c.get('user')
   const wsId = c.req.param('wsId')
@@ -1334,16 +1267,12 @@ app.post('/api/workspaces/:wsId/transactions', async (c) => {
     const memberName = String(body.member_name || '').trim()
     const entryType = String(body.entry_type || 'Expense').trim()
     const category = String(body.category || '').trim()
-    const amountMmk = Number(String(body.amount_mmk ?? 0).replace(/,/g, ''))
-    const nativeCurrency = String(body.native_currency || 'MMK').trim().toUpperCase() || 'MMK'
-    const rawNativeAmt = body.native_amount !== undefined && body.native_amount !== null && String(body.native_amount).trim() !== ''
-      ? Number(String(body.native_amount).replace(/,/g, ''))
-      : amountMmk
-    const nativeAmount = Number.isFinite(rawNativeAmt) && rawNativeAmt > 0 ? rawNativeAmt : amountMmk
-    const rawExRate = body.exchange_rate !== undefined && body.exchange_rate !== null && String(body.exchange_rate).trim() !== ''
-      ? Number(String(body.exchange_rate).replace(/,/g, ''))
-      : (nativeCurrency === 'MMK' ? 1 : (nativeAmount > 0 ? amountMmk / nativeAmount : 1))
-    const exchangeRate = Number.isFinite(rawExRate) && rawExRate > 0 ? rawExRate : 1
+    const amountMmk = Number(String(body.amount ?? body.amount_mmk ?? 0).replace(/,/g, ''))
+    const wsCurrencyRow = await c.env.family_expense_portal_db
+      .prepare('SELECT currency FROM workspace_settings WHERE workspace_id = ?')
+      .bind(wsId)
+      .first<{ currency: string }>()
+    const currency = String(body.currency || wsCurrencyRow?.currency || 'MMK').trim().toUpperCase() || 'MMK'
     const paymentMethod = String(body.payment_method || 'Cash').trim()
     const notes = body.notes ? String(body.notes).trim() : null
 
@@ -1387,10 +1316,10 @@ app.post('/api/workspaces/:wsId/transactions', async (c) => {
     const result = await c.env.family_expense_portal_db
       .prepare(
         `INSERT INTO transactions
-         (workspace_id, user_id, tx_date, member_name, entry_type, category, amount_mmk, native_currency, native_amount, exchange_rate, payment_method, notes, receipt_key, pool_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         (workspace_id, user_id, tx_date, member_name, entry_type, category, amount_mmk, currency, payment_method, notes, receipt_key, pool_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .bind(wsId, user.id, txDate, memberName, entryType, category, amountMmk, nativeCurrency, nativeAmount, exchangeRate, paymentMethod, notes, receiptKey, poolId)
+      .bind(wsId, user.id, txDate, memberName, entryType, category, amountMmk, currency, paymentMethod, notes, receiptKey, poolId)
       .run()
 
     return c.json({ success: true, id: result.meta.last_row_id, receipt_key: receiptKey, pool_id: poolId }, 201)
@@ -1411,7 +1340,7 @@ app.patch('/api/workspaces/:wsId/transactions/:id', async (c) => {
     const existing = await c.env.family_expense_portal_db
       .prepare('SELECT * FROM transactions WHERE id = ? AND workspace_id = ?')
       .bind(id, wsId)
-      .first<{ tx_date: string; member_name: string; entry_type: string; category: string; amount_mmk: number; native_currency?: string; native_amount?: number | null; exchange_rate?: number; payment_method: string; notes: string | null; pool_id: number | null }>()
+      .first<{ tx_date: string; member_name: string; entry_type: string; category: string; amount_mmk: number; currency?: string; payment_method: string; notes: string | null; pool_id: number | null }>()
     if (!existing) return c.json({ error: 'Transaction not found' }, 404)
 
     const body = await c.req.json().catch(() => ({}))
@@ -1419,16 +1348,12 @@ app.patch('/api/workspaces/:wsId/transactions/:id', async (c) => {
     const memberName = typeof body.member_name === 'string' && body.member_name.trim() ? body.member_name.trim() : existing.member_name
     const entryType = typeof body.entry_type === 'string' && ['Income', 'Expense', 'Saving'].includes(body.entry_type) ? body.entry_type : existing.entry_type
     const category = typeof body.category === 'string' && body.category.trim() ? body.category.trim() : existing.category
-    const amountMmk = body.amount_mmk !== undefined ? Number(String(body.amount_mmk).replace(/,/g, '')) : existing.amount_mmk
-    const nativeCurrency = body.native_currency !== undefined
-      ? (String(body.native_currency || 'MMK').trim().toUpperCase() || 'MMK')
-      : (existing.native_currency || 'MMK')
-    const nativeAmount = body.native_amount !== undefined
-      ? (body.native_amount !== null && String(body.native_amount).trim() !== '' ? Number(String(body.native_amount).replace(/,/g, '')) : amountMmk)
-      : (nativeCurrency === 'MMK' ? amountMmk : (existing.native_amount ?? amountMmk))
-    const exchangeRate = body.exchange_rate !== undefined
-      ? (Number(String(body.exchange_rate).replace(/,/g, '')) || 1)
-      : (nativeCurrency === 'MMK' ? 1 : (existing.exchange_rate || (nativeAmount > 0 ? amountMmk / nativeAmount : 1)))
+    const amountMmk = body.amount !== undefined || body.amount_mmk !== undefined
+      ? Number(String(body.amount ?? body.amount_mmk).replace(/,/g, ''))
+      : existing.amount_mmk
+    const currency = body.currency !== undefined
+      ? (String(body.currency || 'MMK').trim().toUpperCase() || 'MMK')
+      : (existing.currency || 'MMK')
     const paymentMethod = typeof body.payment_method === 'string' && body.payment_method.trim() ? body.payment_method.trim() : existing.payment_method
     const notes = body.notes !== undefined ? (body.notes ? String(body.notes).trim() : null) : existing.notes
     const poolId = body.pool_id !== undefined ? (body.pool_id ? Number(body.pool_id) : null) : existing.pool_id
@@ -1438,10 +1363,10 @@ app.patch('/api/workspaces/:wsId/transactions/:id', async (c) => {
     await c.env.family_expense_portal_db
       .prepare(
         `UPDATE transactions
-         SET tx_date = ?, member_name = ?, entry_type = ?, category = ?, amount_mmk = ?, native_currency = ?, native_amount = ?, exchange_rate = ?, payment_method = ?, notes = ?, pool_id = ?
+         SET tx_date = ?, member_name = ?, entry_type = ?, category = ?, amount_mmk = ?, currency = ?, payment_method = ?, notes = ?, pool_id = ?
          WHERE id = ? AND workspace_id = ?`
       )
-      .bind(txDate, memberName, entryType, category, amountMmk, nativeCurrency, nativeAmount, exchangeRate, paymentMethod, notes, poolId, id, wsId)
+      .bind(txDate, memberName, entryType, category, amountMmk, currency, paymentMethod, notes, poolId, id, wsId)
       .run()
 
     const updated = await c.env.family_expense_portal_db
@@ -1497,14 +1422,41 @@ app.get('/api/workspaces/:wsId/summary', async (c) => {
 
   const { results: categories } = await c.env.family_expense_portal_db
     .prepare(
-      `SELECT category, entry_type, COUNT(*) AS tx_count, SUM(amount_mmk) AS total_mmk
+      `SELECT category, entry_type, currency, COUNT(*) AS tx_count, SUM(amount_mmk) AS total_mmk
        FROM transactions
        WHERE workspace_id = ? AND tx_month = ?
-       GROUP BY category, entry_type
+       GROUP BY currency, category, entry_type
        ORDER BY total_mmk DESC`
     )
     .bind(wsId, month)
     .all()
+
+  const { results: currencyRows } = await c.env.family_expense_portal_db
+    .prepare(
+      `SELECT COALESCE(NULLIF(currency, ''), 'MMK') AS currency,
+              entry_type, COUNT(*) AS tx_count, SUM(amount_mmk) AS total_amount
+       FROM transactions
+       WHERE workspace_id = ? AND tx_month = ?
+       GROUP BY COALESCE(NULLIF(currency, ''), 'MMK'), entry_type
+       ORDER BY currency ASC, entry_type ASC`
+    )
+    .bind(wsId, month)
+    .all<any>()
+
+  const currencyTotals: Record<string, { currency: string; income: number; expense: number; saving: number; count: number; net: number; after_saving: number }> = {}
+  for (const row of currencyRows || []) {
+    const currency = String(row.currency || 'MMK').toUpperCase()
+    if (!currencyTotals[currency]) currencyTotals[currency] = { currency, income: 0, expense: 0, saving: 0, count: 0, net: 0, after_saving: 0 }
+    const amount = Number(row.total_amount || 0)
+    const count = Number(row.tx_count || 0)
+    const item = currencyTotals[currency]
+    if (row.entry_type === 'Income') item.income += amount
+    else if (row.entry_type === 'Saving') item.saving += amount
+    else item.expense += amount
+    item.count += count
+    item.net = item.income - item.expense
+    item.after_saving = item.net - item.saving
+  }
 
   const pools = await getPoolsWithBalances(c.env.family_expense_portal_db, wsId, user.id, month)
   const totalAllocated = pools.reduce((acc, p) => acc + p.allocated_amount, 0)
@@ -1527,6 +1479,7 @@ app.get('/api/workspaces/:wsId/summary', async (c) => {
       unallocated_income: totalIncome - totalAllocated,
     },
     categories,
+    currency_totals: Object.values(currencyTotals),
     pools,
   })
 })
