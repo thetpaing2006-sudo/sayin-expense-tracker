@@ -2682,7 +2682,7 @@ input[type="date"]::-webkit-date-and-time-value {
               </div>
               <div id="txExchangeRateWrap" class="hidden">
                 <label for="txExchangeRate">Rate (1 <span id="txRateFromCode">THB</span> = ? <span id="txRateToCode">MMK</span>)</label>
-                <input type="number" id="txExchangeRate" step="any" min="0.0001" placeholder="150" />
+                <input type="number" id="txExchangeRate" step="any" min="0.0001" placeholder="130" />
                 <div class="muted" style="margin-top: 4px;">ငွေလဲနှုန်း (ပြင်နိုင်သည်)</div>
               </div>
             </div>
@@ -5936,18 +5936,26 @@ input[type="date"]::-webkit-date-and-time-value {
           notes !== String(orig.notes || '').trim();
 
         if (isChanged) {
+          const baseCur = state.settings?.currency || 'MMK';
+          const amountChanged = amountMmk !== Number(orig.amount_mmk || 0);
+          const payload = {
+            tx_date: txDate,
+            member_name: memberName,
+            entry_type: entryType,
+            category,
+            amount_mmk: amountMmk,
+            payment_method: paymentMethod,
+            notes,
+            pool_id: poolVal ? Number(poolVal) : null
+          };
+          if (amountChanged) {
+            payload.native_currency = baseCur;
+            payload.native_amount = amountMmk;
+            payload.exchange_rate = 1;
+          }
           updates.push({
             id: numId,
-            payload: {
-              tx_date: txDate,
-              member_name: memberName,
-              entry_type: entryType,
-              category,
-              amount_mmk: amountMmk,
-              payment_method: paymentMethod,
-              notes,
-              pool_id: poolVal ? Number(poolVal) : null
-            }
+            payload
           });
         }
       }
@@ -6463,7 +6471,8 @@ input[type="date"]::-webkit-date-and-time-value {
       e.preventDefault(); const btn = $('sendCodeBtn'); btn.disabled = true;
       try {
         const res = await apiFetch('/api/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email: $('forgotEmail').value.trim() }) });
-        setStatus('forgotStatus', res.dev_reset_code ? `${res.message} (Code: ${res.dev_reset_code})` : res.message, 'ok');
+        const resetCodeVal = res.reset_code || res.dev_reset_code;
+        setStatus('forgotStatus', resetCodeVal ? `${res.message} (Code: ${resetCodeVal})` : res.message, 'ok');
         toast('Reset code generated', 'success');
       } catch (err) { setStatus('forgotStatus', err.message, 'err'); toast(err.message, 'error'); }
       finally { btn.disabled = false; }
@@ -6568,6 +6577,7 @@ input[type="date"]::-webkit-date-and-time-value {
     $('exportCsvBtn').addEventListener('click', () => {
       const rows = getFilteredTransactions();
       if (!rows.length) { toast('No rows to export', 'error'); return; }
+      const cur = state.settings?.currency || 'MMK';
       const headers = ['Date', 'Member', 'Type', 'BudgetPool', 'Category', 'BaseAmount_MMK', 'NativeCurrency', 'NativeAmount', 'ExchangeRate', 'PaymentMethod', 'Notes'];
       const csv = [headers.join(','), ...rows.map((r) => [normalizeIsoDate(r.tx_date) || r.tx_date, r.member_name, r.entry_type, r.pool_name || '', r.category, r.amount_mmk, r.native_currency || cur, r.native_amount ?? r.amount_mmk, r.exchange_rate ?? 1, r.payment_method || '', r.notes || ''].map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','))].join('\n');
       const a = document.createElement('a');
@@ -6581,7 +6591,7 @@ input[type="date"]::-webkit-date-and-time-value {
       try {
         const res = await apiFetch('/api/workspaces', { method: 'POST', body: JSON.stringify({ workspace_name: $('newWsName').value.trim(), workspace_id: $('newWsId').value.trim() || undefined }) });
         $('newWsName').value = ''; $('newWsId').value = '';
-        state.wsId = res.data.workspace_id; localStorage.setItem(STORAGE_KEYS.wsId, state.wsId);
+        state.wsId = res.workspace_id || res.data?.workspace_id; localStorage.setItem(STORAGE_KEYS.wsId, state.wsId);
         toast('Workspace & default Pools created', 'success'); await loadWorkspacesAndData();
       } catch (err) { toast(err.message, 'error'); }
     });
