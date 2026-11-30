@@ -2407,6 +2407,7 @@ input[type="date"]::-webkit-date-and-time-value {
                   <div><label>Unused Pool Balance</label><div class="val" id="cashPlanUnusedPool">0 MMK</div></div>
                   <div><label>Pool-linked Expense</label><div class="val" id="cashPlanPoolExpense">0 MMK</div></div>
                   <div><label>Non-Pool Expense</label><div class="val" id="cashPlanNonPoolExpense">0 MMK</div></div>
+                  <div><label>Total Actual Spent</label><div class="val exp" id="cashPlanTotalSpent">0 MMK</div></div>
                   <div><label>Manual Saving Allocation</label><div class="val" id="cashPlanManualSaving">0 MMK</div></div>
                   <div><label>Closing Saving Reserve Balance</label><div class="val" id="cashPlanReserveBalance">0 MMK</div></div>
                   <div><label>Reserve After Pool Funding</label><div class="val" id="cashPlanReserveAfterFunding">0 MMK</div></div>
@@ -4085,20 +4086,21 @@ input[type="date"]::-webkit-date-and-time-value {
       const unusedPoolBalance = Array.isArray(vm.pools)
         ? vm.pools.reduce((sum, pool) => sum + Math.max(0, Number(pool.remaining_balance || 0)), 0)
         : 0;
-      // Month-end surplus is the cash not assigned to an envelope plus the
-      // positive balance left inside envelopes. Reserve withdrawals are not
-      // added to this figure and therefore cannot be counted twice.
-      const unallocatedIncome = Math.max(0, income - plannedPools);
-      const surplus = Math.max(0, unallocatedIncome + unusedPoolBalance - nonPoolExpense - effectiveSaving);
       const withdrawalInput = Math.max(0, Number($('cashPlanWithdrawal')?.value || currentPlan.savingWithdrawal || 0));
+      // Only actual transaction spending determines cash surplus. Pool
+      // allocation is an envelope assignment, not an additional expense;
+      // negative/overspent pools must not be hidden by positive pool leftovers.
+      const unallocatedIncome = Math.max(0, income - plannedPools);
       // Current-month Pool gaps may use prior-month actual reserve only.
       const withdrawal = Math.min(withdrawalInput, openingReserve);
+      const totalActualSpent = Math.max(0, Number(vm.totalExpense || 0));
+      const surplus = Math.max(0, income + withdrawal - totalActualSpent - effectiveSaving);
       // A reserve withdrawal is a separate funding source for Pool allocation;
       // it must not be added back into this month's surplus or moved to reserve again.
       const available = opening + surplus;
       const savingInput = Math.max(0, Number($('cashPlanSaving')?.value || currentPlan.savingTransfer || 0));
       const saving = Math.min(savingInput, available);
-      return { cur, opening, surplus, reserveBalance, openingReserve, withdrawal, available, saving, carry: Math.max(0, available - saving), unallocatedIncome, unusedPoolBalance, poolSpent, nonPoolExpense, manualSaving: effectiveSaving };
+      return { cur, opening, income, surplus, reserveBalance, openingReserve, withdrawal, available, saving, carry: Math.max(0, available - saving), unallocatedIncome, unusedPoolBalance, poolSpent, nonPoolExpense, totalActualSpent, manualSaving: effectiveSaving };
     }
 
     function renderCashReservePlan() {
@@ -4129,11 +4131,12 @@ input[type="date"]::-webkit-date-and-time-value {
       if ($('cashPlanUnusedPool')) $('cashPlanUnusedPool').textContent = `${fmtNum(nums.unusedPoolBalance)} ${cur}`;
       if ($('cashPlanPoolExpense')) $('cashPlanPoolExpense').textContent = `${fmtNum(nums.poolSpent)} ${cur}`;
       if ($('cashPlanNonPoolExpense')) $('cashPlanNonPoolExpense').textContent = `${fmtNum(nums.nonPoolExpense)} ${cur}`;
+      if ($('cashPlanTotalSpent')) $('cashPlanTotalSpent').textContent = `${fmtNum(nums.totalActualSpent)} ${cur}`;
       if ($('cashPlanManualSaving')) $('cashPlanManualSaving').textContent = `${fmtNum(nums.manualSaving)} ${cur}`;
       if ($('cashPlanReserveBalance')) $('cashPlanReserveBalance').textContent = `${fmtNum(nums.reserveBalance)} ${cur}`;
       if ($('cashPlanReserveAfterFunding')) $('cashPlanReserveAfterFunding').textContent = `${fmtNum(Math.max(0, nums.openingReserve - nums.withdrawal))} ${cur}`;
       if ($('cashPlanCarry')) $('cashPlanCarry').textContent = `${fmtNum(nums.carry)} ${cur}`;
-      if ($('cashPlanFormula')) $('cashPlanFormula').textContent = `Unallocated Income ${fmtNum(nums.unallocatedIncome)} + Unused Pool ${fmtNum(nums.unusedPoolBalance)} − Non-Pool Expense ${fmtNum(nums.nonPoolExpense)} − Manual Saving ${fmtNum(nums.manualSaving)} = Current Surplus ${fmtNum(nums.surplus)}; Prior Reserve ${fmtNum(nums.openingReserve)} − Pool withdrawal ${fmtNum(nums.withdrawal)} = ${fmtNum(Math.max(0, nums.openingReserve - nums.withdrawal))}; Next Month Surplus ${fmtNum(nums.carry)}`;
+      if ($('cashPlanFormula')) $('cashPlanFormula').textContent = `Income ${fmtNum(nums.income || 0)} + Approved Reserve ${fmtNum(nums.withdrawal)} − Total Actual Spent ${fmtNum(nums.totalActualSpent)} − Manual Saving ${fmtNum(nums.manualSaving)} = Current Surplus ${fmtNum(nums.surplus)}; Prior Reserve ${fmtNum(nums.openingReserve)} − Pool withdrawal ${fmtNum(nums.withdrawal)} = ${fmtNum(Math.max(0, nums.openingReserve - nums.withdrawal))}; Next Month Surplus ${fmtNum(nums.carry)}`;
       if ($('cashPlanStatus')) {
         $('cashPlanStatus').textContent = nums.saving > 0 ? `Saving ${fmtNum(nums.saving)} ${cur} + Carry Forward` : 'Carry Forward';
         $('cashPlanStatus').className = `pill ${nums.saving > 0 ? 'Saving' : 'Income'}`;
@@ -4172,7 +4175,9 @@ input[type="date"]::-webkit-date-and-time-value {
         const snapshot = data.snapshot || {};
         const cur = state.settings?.currency || 'MMK';
         const status = $('monthCloseStatus');
-        if (status) status.textContent = data.closed
+        if (status) status.textContent = !data.previous_month_closed
+          ? `Lock: ${data.previous_month} ကို အရင် Close လုပ်ပြီးမှ ${data.month} Pool allocation နှင့် Reserve withdrawal ကို Save လုပ်နိုင်ပါမယ်။ Transaction entry ကိုတော့ ဆက်လုပ်နိုင်ပါတယ်။`
+          : data.closed
           ? `Closed: Pool balance ${fmtNum(Number(data.closing?.pool_balance || 0))} ${cur} carried to next month as Surplus.`
           : `Preview: Funding balance ${fmtNum(Number(snapshot.unallocatedFunding || 0))} ${cur}; Pool envelope balance ${fmtNum(Number(snapshot.poolBalance || 0))} ${cur}; Next Month Surplus ${fmtNum(Number(snapshot.nextMonthSurplus || 0))} ${cur}`;
         $('closeMonthBtn')?.classList.toggle('hidden', Boolean(data.closed));
@@ -4211,9 +4216,11 @@ input[type="date"]::-webkit-date-and-time-value {
         ? buildMonthlyViewModel()
         : { totalIncome: 0 };
       const plan = getCashReservePlan(state.wsId, state.month);
+      const openingCarryForward = getCashReservePlan(state.wsId, getPreviousMonthStr(state.month)).carryForward;
       const income = Math.max(0, Number(vm.totalIncome || 0));
+      const carryForward = Math.max(0, Number(openingCarryForward || 0));
       const savingWithdrawal = Math.max(0, Number(plan.savingWithdrawal || 0));
-      return { income, savingWithdrawal, total: income + savingWithdrawal };
+      return { income, carryForward, savingWithdrawal, total: income + carryForward + savingWithdrawal };
     }
 
     function renderPoolManager() {
@@ -4228,11 +4235,11 @@ input[type="date"]::-webkit-date-and-time-value {
       if ($('poolMgrTotalBudget')) $('poolMgrTotalBudget').textContent = `${fmtNum(totalBudget)} ${cur}`;
       if ($('poolMgrTotalBudgetSub')) $('poolMgrTotalBudgetSub').textContent = `${pools.length} active pools (${state.month})`;
       const funding = getPoolFundingSnapshot();
-      if ($('poolMgrTotalBudgetSub')) $('poolMgrTotalBudgetSub').textContent = `${pools.length} active pools · Funding limit: ${fmtNum(funding.total)} ${cur} (Income ${fmtNum(funding.income)} + Saving withdrawal ${fmtNum(funding.savingWithdrawal)})`;
+      if ($('poolMgrTotalBudgetSub')) $('poolMgrTotalBudgetSub').textContent = `${pools.length} active pools · Funding limit: ${fmtNum(funding.total)} ${cur} (Income ${fmtNum(funding.income)} + Carry ${fmtNum(funding.carryForward)} + Reserve ${fmtNum(funding.savingWithdrawal)})`;
       if ($('poolMgrIncome')) $('poolMgrIncome').textContent = `${fmtNum(funding.income)} ${cur}`;
       if ($('poolMgrReserveFunding')) $('poolMgrReserveFunding').textContent = `${fmtNum(funding.savingWithdrawal)} ${cur}`;
       const configuredBudget = Math.max(0, Number(poolVm.rawTotalAllocated ?? totalBudget));
-      const additionalSavingNeeded = Math.max(0, configuredBudget - funding.income - funding.savingWithdrawal);
+      const additionalSavingNeeded = Math.max(0, configuredBudget - funding.income - funding.carryForward - funding.savingWithdrawal);
       const fundingAlert = $('poolFundingAlert');
       const fundingAlertText = $('poolFundingAlertText');
       const savingAllowLabel = $('poolSavingAllowLabel');
@@ -4241,12 +4248,12 @@ input[type="date"]::-webkit-date-and-time-value {
           fundingAlert.classList.remove('hidden');
           fundingAlert.style.borderColor = 'rgba(244,63,94,.55)';
           savingAllowLabel?.classList.remove('hidden');
-          fundingAlertText.innerHTML = `ဒီလ Income <strong>${fmtNum(funding.income)} ${escapeHtml(cur)}</strong> ထက် Pool allocation က <strong>${fmtNum(Math.max(0, configuredBudget - funding.income))} ${escapeHtml(cur)}</strong> ပိုနေပါတယ်။ လက်ရှိ Saving Reserve withdrawal <strong>${fmtNum(funding.savingWithdrawal)} ${escapeHtml(cur)}</strong> အပြင် <strong>${fmtNum(additionalSavingNeeded)} ${escapeHtml(cur)}</strong> ထပ်ထုတ်သုံးရန်လိုပါတယ်။`;
-        } else if (configuredBudget > funding.income + 0.000001) {
+          fundingAlertText.innerHTML = `Income <strong>${fmtNum(funding.income)} ${escapeHtml(cur)}</strong> + Carry Forward <strong>${fmtNum(funding.carryForward)} ${escapeHtml(cur)}</strong> ထက် Pool allocation က <strong>${fmtNum(Math.max(0, configuredBudget - funding.income - funding.carryForward))} ${escapeHtml(cur)}</strong> ပိုနေပါတယ်။ Saving Reserve မှ <strong>${fmtNum(funding.savingWithdrawal)} ${escapeHtml(cur)}</strong> သုံးထားပြီး <strong>${fmtNum(additionalSavingNeeded)} ${escapeHtml(cur)}</strong> ထပ်လိုပါတယ်။`;
+        } else if (configuredBudget > funding.income + funding.carryForward + 0.000001) {
           fundingAlert.classList.remove('hidden');
           fundingAlert.style.borderColor = 'rgba(168,85,247,.55)';
           savingAllowLabel?.classList.add('hidden');
-          fundingAlertText.innerHTML = `Pool allocation က Income ထက် <strong>${fmtNum(configuredBudget - funding.income)} ${escapeHtml(cur)}</strong> ပိုနေသော်လည်း Saving Reserve မှ <strong>${fmtNum(funding.savingWithdrawal)} ${escapeHtml(cur)}</strong> ထုတ်သုံးရန် သတ်မှတ်ထားသောကြောင့် funding ပြည့်မီနေပါတယ်။`;
+          fundingAlertText.innerHTML = `Pool allocation က Income + Carry Forward ထက် <strong>${fmtNum(configuredBudget - funding.income - funding.carryForward)} ${escapeHtml(cur)}</strong> ပိုနေသော်လည်း Saving Reserve မှ <strong>${fmtNum(funding.savingWithdrawal)} ${escapeHtml(cur)}</strong> သတ်မှတ်ထားသောကြောင့် funding ပြည့်မီနေပါတယ်။`;
         } else {
           fundingAlert.classList.add('hidden');
           savingAllowLabel?.classList.add('hidden');
@@ -4336,11 +4343,11 @@ input[type="date"]::-webkit-date-and-time-value {
       const funding = getPoolFundingSnapshot();
       const draftTotal = [...document.querySelectorAll('[id^="poolMonthInput_"]')]
         .reduce((sum, input) => sum + Math.max(0, Number(input.value || 0)), 0);
-      const gap = Math.max(0, draftTotal - funding.income - funding.savingWithdrawal);
+      const gap = Math.max(0, draftTotal - funding.income - funding.carryForward - funding.savingWithdrawal);
       if (gap > 0.000001) {
         $('poolFundingAlert')?.classList.remove('hidden');
         if ($('poolFundingAlert')) $('poolFundingAlert').style.borderColor = 'rgba(244,63,94,.55)';
-        if ($('poolFundingAlertText')) $('poolFundingAlertText').innerHTML = `Pool allocation က Income + လက်ရှိ Saving withdrawal ထက် <strong>${fmtNum(gap)} ${escapeHtml(state.settings?.currency || 'MMK')}</strong> ပိုနေပါတယ်။ Save All Pools လုပ်ရန် Allow လိုအပ်ပါတယ်။`;
+        if ($('poolFundingAlertText')) $('poolFundingAlertText').innerHTML = `Pool allocation က Income + Carry Forward + လက်ရှိ Saving withdrawal ထက် <strong>${fmtNum(gap)} ${escapeHtml(state.settings?.currency || 'MMK')}</strong> ပိုနေပါတယ်။ Save All Pools လုပ်ရန် Allow လိုအပ်ပါတယ်။`;
         $('poolSavingAllowLabel')?.classList.remove('hidden');
       }
       syncPoolBulkButtons();
@@ -4363,12 +4370,18 @@ input[type="date"]::-webkit-date-and-time-value {
       const targetPools = dirtyPoolIds.size > 0 ? pools.filter((p) => dirtyPoolIds.has(Number(p.id))) : pools;
       const btn = $('toggleEditAllPoolsBtn');
       const cancelBtn = $('cancelEditAllPoolsBtn');
-      const funding = getPoolFundingSnapshot();
+      const closeStatus = await refreshMonthCloseStatus();
+      if (closeStatus && !closeStatus.closed) {
+        toast('အရင်လ Month Close မလုပ်သေးပါ။ Pool allocation ကို Save မလုပ်နိုင်သေးပါ', 'error');
+        return;
+      }
+      let funding = getPoolFundingSnapshot();
       const draftTotal = pools.reduce((sum, p) => sum + Math.max(0, Number($(`poolMonthInput_${Number(p.id)}`)?.value ?? p.base_allocated_amount ?? 0)), 0);
       await hydrateCashReservePlan(state.wsId, state.month);
       const currentPlan = getCashReservePlan(state.wsId, state.month);
+      funding = getPoolFundingSnapshot();
       const originalReservePlan = { ...currentPlan };
-      const requiredWithdrawal = Math.max(0, draftTotal - funding.income);
+      const requiredWithdrawal = Math.max(0, draftTotal - funding.income - funding.carryForward);
       const additionalWithdrawal = Math.max(0, requiredWithdrawal - Number(currentPlan.savingWithdrawal || 0));
       if (additionalWithdrawal > 0.000001 && !$('allowPoolSavingWithdrawal')?.checked) {
         toast('Income ထက်ပိုသော Pool budget ကို Save မလုပ်နိုင်ပါ။ Saving Reserve auto-withdraw အတွက် Allow ကို အရင်ရွေးပါ', 'error');
