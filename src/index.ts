@@ -353,8 +353,10 @@ function previousMonthString(month: string) {
 
 async function getMonthBudgetLock(db: D1Database, wsId: string, month: string) {
   const previousMonth = previousMonthString(month)
-  const closing = await db.prepare('SELECT id FROM month_closings WHERE workspace_id = ? AND tx_month = ?').bind(wsId, previousMonth).first<{ id: number }>()
-  return { locked: !closing, previousMonth }
+  // Month Close is retained only as legacy/history functionality. It is no
+  // longer a prerequisite for transactions, Pool allocations, or reserve
+  // funding because the old Surplus & Cash Reserve Plan UI is not used.
+  return { locked: false, previousMonth }
 }
 
 async function getEffectiveMonthPoolTotal(db: D1Database, wsId: string, month: string) {
