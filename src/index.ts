@@ -1926,6 +1926,17 @@ app.get('/api/workspaces/:wsId/summary', async (c) => {
     .bind(wsId, month)
     .first<{ total_income: number; total_expense: number; total_saving: number }>()
 
+  const manualSavingBalanceRow = await c.env.family_expense_portal_db
+    .prepare(`SELECT COALESCE(SUM(CASE WHEN t.category = 'Saving Withdrawal' THEN -t.amount_mmk ELSE t.amount_mmk END), 0) AS manual_saving_balance
+              FROM transactions t
+              LEFT JOIN workspace_settings ws ON ws.workspace_id = t.workspace_id
+              WHERE t.workspace_id = ? AND t.tx_month <= ? AND t.entry_type = 'Saving'
+                AND t.category <> 'Saving Reserve'
+                AND COALESCE(t.notes, '') NOT LIKE '%[Sayin Cash Reserve]%'
+                AND COALESCE(NULLIF(UPPER(t.native_currency), 'MMK'), NULLIF(UPPER(t.currency), ''), 'MMK') = COALESCE(NULLIF(UPPER(ws.currency), ''), 'MMK')`)
+    .bind(wsId, month)
+    .first<{ manual_saving_balance: number }>()
+
   const { results: categories } = await c.env.family_expense_portal_db
     .prepare(
       `SELECT category, entry_type,
@@ -1942,10 +1953,10 @@ app.get('/api/workspaces/:wsId/summary', async (c) => {
   const { results: currencyRows } = await c.env.family_expense_portal_db
     .prepare(
       `SELECT COALESCE(NULLIF(UPPER(native_currency), 'MMK'), NULLIF(UPPER(currency), ''), 'MMK') AS currency,
-              entry_type, COUNT(*) AS tx_count, SUM(amount_mmk) AS total_amount
+              entry_type, category, COUNT(*) AS tx_count, SUM(amount_mmk) AS total_amount
        FROM transactions
        WHERE workspace_id = ? AND tx_month = ?
-       GROUP BY COALESCE(NULLIF(UPPER(native_currency), 'MMK'), NULLIF(UPPER(currency), ''), 'MMK'), entry_type
+       GROUP BY COALESCE(NULLIF(UPPER(native_currency), 'MMK'), NULLIF(UPPER(currency), ''), 'MMK'), entry_type, category
        ORDER BY currency ASC, entry_type ASC`
     )
     .bind(wsId, month)
@@ -1959,7 +1970,7 @@ app.get('/api/workspaces/:wsId/summary', async (c) => {
     const count = Number(row.tx_count || 0)
     const item = currencyTotals[currency]
     if (row.entry_type === 'Income') item.income += amount
-    else if (row.entry_type === 'Saving') item.saving += amount
+    else if (row.entry_type === 'Saving') item.saving += row.category === 'Saving Withdrawal' ? -amount : amount
     else item.expense += amount
     item.count += count
     item.net = item.income - item.expense
@@ -1973,6 +1984,7 @@ app.get('/api/workspaces/:wsId/summary', async (c) => {
   const totalIncome = Number(totalsRow?.total_income || 0)
   const totalExpense = Number(totalsRow?.total_expense || 0)
   const totalSaving = Number(totalsRow?.total_saving || 0)
+  const manualSavingBalance = Math.max(0, Number(manualSavingBalanceRow?.manual_saving_balance || 0))
 
   return c.json({
     workspace_id: wsId,
@@ -1981,6 +1993,7 @@ app.get('/api/workspaces/:wsId/summary', async (c) => {
       total_income: totalIncome,
       total_expense: totalExpense,
       total_saving: totalSaving,
+      manual_saving_balance: manualSavingBalance,
       net_balance: totalIncome - totalExpense - totalSaving,
       total_pool_allocated: totalAllocated,
       total_pool_remaining: totalPoolRemaining,
