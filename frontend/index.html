@@ -4003,7 +4003,7 @@ input[type="date"]::-webkit-date-and-time-value {
       };
       cacheCashReservePlan(wsId, month, normalized);
       try {
-        await apiFetch(`/api/workspaces/${encodeURIComponent(wsId)}/cash-reserve`, {
+        const response = await apiFetch(`/api/workspaces/${encodeURIComponent(wsId)}/cash-reserve`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -4014,9 +4014,18 @@ input[type="date"]::-webkit-date-and-time-value {
             carry_forward: normalized.carryForward
           })
         });
+        const returned = response?.data || {};
+        cacheCashReservePlan(wsId, month, {
+          ...normalized,
+          savingTransfer: Number(returned.saving_transfer ?? normalized.savingTransfer),
+          savingWithdrawal: Number(returned.saving_withdrawal ?? normalized.savingWithdrawal),
+          carryForward: Number(returned.carry_forward ?? normalized.carryForward),
+          reserveBalance: Number(returned.reserve_balance ?? normalized.reserveBalance)
+        });
         return true;
       } catch {
         // Local cache remains as a fallback if the new endpoint is not deployed yet.
+        try { await hydrateCashReservePlan(wsId, month); } catch {}
         return false;
       }
     }
@@ -4243,6 +4252,7 @@ input[type="date"]::-webkit-date-and-time-value {
       const cancelBtn = $('cancelEditAllPoolsBtn');
       const funding = getPoolFundingSnapshot();
       const draftTotal = pools.reduce((sum, p) => sum + Math.max(0, Number($(`poolMonthInput_${Number(p.id)}`)?.value ?? p.base_allocated_amount ?? 0)), 0);
+      await hydrateCashReservePlan(state.wsId, state.month);
       const currentPlan = getCashReservePlan(state.wsId, state.month);
       const requiredWithdrawal = Math.max(0, draftTotal - funding.income);
       const additionalWithdrawal = Math.max(0, requiredWithdrawal - Number(currentPlan.savingWithdrawal || 0));
