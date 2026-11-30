@@ -1625,6 +1625,20 @@ input[type="date"]::-webkit-date-and-time-value {
       border-color: var(--aqua) !important;
       box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.28), 0 12px 28px rgba(2, 8, 20, 0.48) !important;
     }
+    .is-drill-active {
+      border-color: var(--aqua) !important;
+      box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.34), 0 14px 32px rgba(2, 8, 20, 0.55) !important;
+      filter: none !important;
+      opacity: 1 !important;
+      transform: translateY(-2px);
+      position: relative;
+      z-index: 2;
+    }
+    .is-drill-dimmed {
+      filter: grayscale(0.72) saturate(0.45) !important;
+      opacity: 0.42 !important;
+      transform: none !important;
+    }
     [data-inline-card] {
       scroll-margin-top: 14px;
     }
@@ -4484,7 +4498,25 @@ input[type="date"]::-webkit-date-and-time-value {
     }
 
     let lastDrilldownFilter = null;
-    function closeDashboardDrilldown() { lastDrilldownFilter = null; $('dashDrilldownCard')?.classList.add('hidden'); }
+    function setDashboardDrillSelection(activeEl, gridEl) {
+      const scope = gridEl || activeEl?.closest('.kpi-grid, [id="dashboardPoolCards"]');
+      if (!scope) return;
+      scope.querySelectorAll('[data-inline-card], .pool-card[data-pool-id]').forEach((el) => {
+        const active = el === activeEl;
+        el.classList.toggle('is-drill-active', active);
+        el.classList.toggle('is-drill-dimmed', !active);
+      });
+    }
+    function clearDashboardDrillSelection() {
+      document.querySelectorAll('.is-drill-active, .is-drill-dimmed').forEach((el) => {
+        el.classList.remove('is-drill-active', 'is-drill-dimmed');
+      });
+    }
+    function closeDashboardDrilldown() {
+      lastDrilldownFilter = null;
+      $('dashDrilldownCard')?.classList.add('hidden');
+      clearDashboardDrillSelection();
+    }
 
     async function showDashboardDrilldown(filter) {
       const card = $('dashDrilldownCard');
@@ -5617,7 +5649,10 @@ input[type="date"]::-webkit-date-and-time-value {
       if ($('kpiSavingSub')) $('kpiSavingSub').textContent = 'Click to view Saving transactions';
       const savingCard = $('kpiSavingCard');
       if (savingCard) {
-        const openSavingTransactions = () => showDashboardDrilldown({ title: `Saving Transactions (${periodLabel})`, entryType: 'Saving', currency: cur });
+        const openSavingTransactions = () => {
+          setDashboardDrillSelection(savingCard, savingCard.closest('.kpi-grid'));
+          showDashboardDrilldown({ title: `Saving Transactions (${periodLabel})`, entryType: 'Saving', currency: cur });
+        };
         savingCard.onclick = openSavingTransactions;
         savingCard.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openSavingTransactions(); } };
       }
@@ -7437,6 +7472,7 @@ input[type="date"]::-webkit-date-and-time-value {
         panel.querySelector('[data-inline-close]')?.addEventListener('click', (e) => {
           e.stopPropagation();
           expandedMap.delete(gridKey);
+          clearDashboardDrillSelection();
           renderInlinePanelForGrid(gridEl, gridKey);
         });
 
@@ -7471,9 +7507,26 @@ input[type="date"]::-webkit-date-and-time-value {
             el.dataset.inlineBound = '1';
             const toggle = (e) => {
               e.stopImmediatePropagation();
+              setDashboardDrillSelection(el, gridEl);
+
+              // Saving is a transaction-only drilldown. It must not use the
+              // generic category/pool accordion renderer.
+              if (key === 'dash:saving') {
+                expandedMap.delete(gridKey);
+                renderInlinePanelForGrid(gridEl, gridKey);
+                const cur = state.settings?.currency || 'MMK';
+                showDashboardDrilldown({
+                  title: `Saving Transactions (${getDashPeriodTx().periodLabel})`,
+                  entryType: 'Saving',
+                  currency: cur
+                });
+                return;
+              }
+
               const next = expandedMap.get(gridKey) === key ? null : key;
               if (next) expandedMap.set(gridKey, next);
               else expandedMap.delete(gridKey);
+              if (!next) clearDashboardDrillSelection();
               renderInlinePanelForGrid(gridEl, gridKey);
               if (next && window.innerWidth <= 900) {
                 requestAnimationFrame(() => {
@@ -7515,8 +7568,9 @@ input[type="date"]::-webkit-date-and-time-value {
             { el: cards[0], key: 'dash:income' },
             { el: cards[1], key: 'dash:poolAlloc' },
             { el: cards[2], key: 'dash:expense' },
-            { el: cards[3], key: 'dash:poolRem' },
-            { el: cards[4], key: 'dash:net' }
+            { el: cards[3], key: 'dash:saving' },
+            { el: cards[4], key: 'dash:poolRem' },
+            { el: cards[5], key: 'dash:net' }
           ]);
         }
 
