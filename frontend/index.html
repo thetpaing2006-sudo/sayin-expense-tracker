@@ -4556,11 +4556,6 @@ input[type="date"]::-webkit-date-and-time-value {
       const targetPools = dirtyPoolIds.size > 0 ? pools.filter((p) => dirtyPoolIds.has(Number(p.id))) : pools;
       const btn = $('toggleEditAllPoolsBtn');
       const cancelBtn = $('cancelEditAllPoolsBtn');
-      const closeStatus = await refreshMonthCloseStatus();
-      if (closeStatus && !closeStatus.closed) {
-        toast('အရင်လ Month Close မလုပ်သေးပါ။ Pool allocation ကို Save မလုပ်နိုင်သေးပါ', 'error');
-        return;
-      }
       let funding = getPoolFundingSnapshot();
       const draftTotal = pools.reduce((sum, p) => sum + Math.max(0, Number($(`poolMonthInput_${Number(p.id)}`)?.value ?? p.base_allocated_amount ?? 0)), 0);
       await hydrateCashReservePlan(state.wsId, state.month);
