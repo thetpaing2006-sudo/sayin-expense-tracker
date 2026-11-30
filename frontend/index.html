@@ -2385,13 +2385,13 @@ input[type="date"]::-webkit-date-and-time-value {
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
                   <div>
                     <strong>Surplus & Cash Reserve Plan (<span id="cashPlanMonthLabel">-</span>)</strong>
-                    <div class="muted" style="margin-top:3px;">လကုန်ပိုငွေကို default အနေနဲ့ နောက်လ Carry Forward ထားပြီး လိုသလောက်ကို Saving Reserve သို့ ခွဲထားပါ။ Internal plan ဖြစ်သောကြောင့် Income/Expense ထဲ ထပ်မပေါင်းပါ။</div>
+                    <div class="muted" style="margin-top:3px;">Income − Expense − Other Saving = Current Month Surplus ဖြစ်ပြီး default အနေနဲ့ Carry Forward ထားပါမယ်။ Saving Reserve ကတော့ Move to Saving Reserve ထဲ amount ထည့်ပြီး Save လုပ်မှသာ တိုးပါမယ်။ Internal plan ဖြစ်သောကြောင့် Income/Expense ထဲ ထပ်မပေါင်းပါ။</div>
                   </div>
                   <span class="pill Income" id="cashPlanStatus">Carry Forward</span>
                 </div>
                 <div class="grid-4" style="align-items:end;">
                   <div><label>Opening Carry Forward</label><div class="val" id="cashPlanOpening">0 MMK</div></div>
-                  <div><label>Available Surplus</label><div class="val inc" id="cashPlanAvailable">0 MMK</div></div>
+                  <div><label>Current Month Surplus</label><div class="val inc" id="cashPlanAvailable">0 MMK</div></div>
                   <div><label>Saving Reserve Balance</label><div class="val" id="cashPlanReserveBalance">0 MMK</div></div>
                   <div><label>Use from Saving Reserve</label><input type="number" id="cashPlanWithdrawal" min="0" max="0" step="any" value="0" placeholder="0" /></div>
                   <div><label>Move to Saving Reserve</label><input type="number" id="cashPlanSaving" min="0" max="0" step="any" value="0" placeholder="0" /></div>
@@ -4052,7 +4052,9 @@ input[type="date"]::-webkit-date-and-time-value {
       const surplus = Math.max(0, Number(vm.totalIncome || 0) - Number(vm.totalExpense || 0) - effectiveSaving);
       const withdrawalInput = Math.max(0, Number($('cashPlanWithdrawal')?.value || currentPlan.savingWithdrawal || 0));
       const withdrawal = Math.min(withdrawalInput, reserveBalance);
-      const available = opening + surplus + withdrawal;
+      // A reserve withdrawal is a separate funding source for Pool allocation;
+      // it must not be added back into this month's surplus or moved to reserve again.
+      const available = opening + surplus;
       const savingInput = Math.max(0, Number($('cashPlanSaving')?.value || currentPlan.savingTransfer || 0));
       const saving = Math.min(savingInput, available);
       return { cur, opening, surplus, reserveBalance, withdrawal, available, saving, carry: Math.max(0, available - saving) };
@@ -4080,10 +4082,10 @@ input[type="date"]::-webkit-date-and-time-value {
       }
       if ($('cashPlanMonthLabel')) $('cashPlanMonthLabel').textContent = state.month;
       if ($('cashPlanOpening')) $('cashPlanOpening').textContent = `${fmtNum(nums.opening)} ${cur}`;
-      if ($('cashPlanAvailable')) $('cashPlanAvailable').textContent = `${fmtNum(nums.available)} ${cur}`;
+      if ($('cashPlanAvailable')) $('cashPlanAvailable').textContent = `${fmtNum(nums.surplus)} ${cur}`;
       if ($('cashPlanReserveBalance')) $('cashPlanReserveBalance').textContent = `${fmtNum(nums.reserveBalance)} ${cur}`;
       if ($('cashPlanCarry')) $('cashPlanCarry').textContent = `${fmtNum(nums.carry)} ${cur}`;
-      if ($('cashPlanFormula')) $('cashPlanFormula').textContent = `Opening ${fmtNum(nums.opening)} + (Income ${fmtNum(nums.surplus + Number(buildMonthlyViewModel()?.totalExpense || 0) + Number(buildMonthlyViewModel()?.totalSaving || 0))} − Expense − Saving) − Reserve ${fmtNum(nums.saving)} = Carry Forward`;
+      if ($('cashPlanFormula')) $('cashPlanFormula').textContent = `Income − Expense − Other Saving = Surplus ${fmtNum(nums.surplus)}; Opening ${fmtNum(nums.opening)} + Surplus − Move to Reserve ${fmtNum(nums.saving)} = Carry Forward`;
       if ($('cashPlanStatus')) {
         $('cashPlanStatus').textContent = nums.saving > 0 ? `Saving ${fmtNum(nums.saving)} ${cur} + Carry Forward` : 'Carry Forward';
         $('cashPlanStatus').className = `pill ${nums.saving > 0 ? 'Saving' : 'Income'}`;
@@ -4094,18 +4096,18 @@ input[type="date"]::-webkit-date-and-time-value {
     $('cashPlanWithdrawal')?.addEventListener('input', renderCashReservePlan);
     $('moveAllToSavingBtn')?.addEventListener('click', () => {
       const nums = getCashPlanNumbers();
-      if (!(nums.available > 0)) {
+      if (!(nums.surplus > 0)) {
         toast('Move လုပ်ရန် Available Surplus မရှိသေးပါ', 'info');
         return;
       }
       const input = $('cashPlanSaving');
       if (input) {
         // This button only fills the box. The user must still press Save Surplus Plan.
-        input.value = nums.available;
+        input.value = nums.surplus;
         input.focus();
         input.dispatchEvent(new Event('input', { bubbles: true }));
       }
-      toast(`Move to Saving Reserve box ထဲ ${fmtNum(nums.available)} ${nums.cur} ထည့်ပြီးပါပြီ။ Save ကိုနှိပ်ပါ`, 'info');
+      toast(`Move to Saving Reserve box ထဲ ${fmtNum(nums.surplus)} ${nums.cur} ထည့်ပြီးပါပြီ။ Save ကိုနှိပ်ပါ`, 'info');
     });
     $('saveCashPlanBtn')?.addEventListener('click', async () => {
       const nums = getCashPlanNumbers();
