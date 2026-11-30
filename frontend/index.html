@@ -2381,10 +2381,10 @@ input[type="date"]::-webkit-date-and-time-value {
                   <div class="val" id="poolMgrReserveFunding">0</div>
                   <div class="sub">Only after explicit Allow</div>
                 </div>
-                <div class="kpi inc-border" id="poolMgrAccumulatedCard" role="button" tabindex="0" aria-expanded="false" title="Click to view Total Reserve Saving history">
-                  <div class="label">Total Reserve Saving</div>
+                <div class="kpi inc-border" id="poolMgrAccumulatedCard" title="Manual Saving transactions only">
+                  <div class="label">Manual Saving Total</div>
                   <div class="val inc" id="poolMgrAccumulatedBalance">0</div>
-                  <div class="sub" id="poolMgrAccumulatedSub">Cumulative reserve balance · Click for details</div>
+                  <div class="sub" id="poolMgrAccumulatedSub">User-entered Saving transactions only</div>
                 </div>
               </div>
 
@@ -4295,9 +4295,14 @@ input[type="date"]::-webkit-date-and-time-value {
 
     function renderPoolBalanceHistory(cur, currentTotalRemaining) {
       const rows = Array.isArray(state.poolBalanceHistory) ? state.poolBalanceHistory : [];
-      const accumulated = rows.length ? Number(rows[0].closingReserveBalance || 0) : 0;
+      const manualSavingTotal = (state.transactions || []).reduce((sum, tx) => {
+        const txCurrency = getTransactionCurrency(tx);
+        const isManualSaving = String(tx.entry_type || '') === 'Saving' && String(tx.category || '') !== 'Saving Reserve' && !String(tx.notes || '').includes('[Sayin Cash Reserve]');
+        return isManualSaving && txCurrency === String(cur || '').toUpperCase() ? sum + Math.max(0, Number(tx.amount_mmk || 0)) : sum;
+      }, 0);
+      const accumulated = manualSavingTotal;
       if ($('poolMgrAccumulatedBalance')) $('poolMgrAccumulatedBalance').textContent = `${fmtNum(accumulated)} ${cur}`;
-      if ($('poolMgrAccumulatedSub')) $('poolMgrAccumulatedSub').textContent = rows.length ? `${rows.length} month${rows.length === 1 ? '' : 's'} accumulated · Click for details` : 'No reserve movement yet';
+      if ($('poolMgrAccumulatedSub')) $('poolMgrAccumulatedSub').textContent = 'User-entered Saving transactions only';
       const body = $('poolBalanceHistoryBody');
       if (body) {
         body.innerHTML = rows.length ? rows.map((row) => `
@@ -4312,17 +4317,8 @@ input[type="date"]::-webkit-date-and-time-value {
       }
       const card = $('poolMgrAccumulatedCard');
       const panel = $('poolBalanceHistoryPanel');
-      if (card && !card.dataset.bound) {
-        card.dataset.bound = '1';
-        const toggle = () => {
-          const open = panel?.classList.toggle('hidden') === false;
-          card.setAttribute('aria-expanded', open ? 'true' : 'false');
-        };
-        card.addEventListener('click', toggle);
-        card.addEventListener('keydown', (event) => {
-          if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggle(); }
-        });
-      }
+      if (panel) panel.classList.add('hidden');
+      if (card) card.removeAttribute('aria-expanded');
     }
 
     function renderPoolManager() {
