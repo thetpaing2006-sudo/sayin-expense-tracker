@@ -2357,9 +2357,9 @@ input[type="date"]::-webkit-date-and-time-value {
 
               <div class="kpi-grid" style="margin-bottom: 16px;">
                 <div class="kpi">
-                  <div class="label">Effective Pool Budget</div>
+                  <div class="label">Planned Pool Allocation</div>
                   <div class="val" id="poolMgrTotalBudget">0</div>
-                  <div class="sub" id="poolMgrTotalBudgetSub">Base + Rollover + Net Borrow</div>
+                  <div class="sub" id="poolMgrTotalBudgetSub">Envelope amount before spending</div>
                 </div>
                 <div class="kpi exp-border">
                   <div class="label">Total Pool Spent</div>
@@ -2369,7 +2369,17 @@ input[type="date"]::-webkit-date-and-time-value {
                 <div class="kpi inc-border">
                   <div class="label">Remaining Pool Balance</div>
                   <div class="val inc" id="poolMgrTotalRemaining">0</div>
-                  <div class="sub" id="poolMgrTotalRemainingSub">Effective Budget − Spent</div>
+                  <div class="sub" id="poolMgrTotalRemainingSub">Unused envelope balance</div>
+                </div>
+                <div class="kpi">
+                  <div class="label">Current Month Income</div>
+                  <div class="val inc" id="poolMgrIncome">0</div>
+                  <div class="sub">Funding available first</div>
+                </div>
+                <div class="kpi">
+                  <div class="label">Funding from Saving Reserve</div>
+                  <div class="val" id="poolMgrReserveFunding">0</div>
+                  <div class="sub">Only after explicit Allow</div>
                 </div>
               </div>
 
@@ -2385,7 +2395,7 @@ input[type="date"]::-webkit-date-and-time-value {
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
                   <div>
                     <strong>Surplus & Cash Reserve Plan (<span id="cashPlanMonthLabel">-</span>)</strong>
-                    <div class="muted" style="margin-top:3px;">Income − Expense − Other Saving = Current Month Surplus ဖြစ်ပြီး default အနေနဲ့ Carry Forward ထားပါမယ်။ Saving Reserve ကတော့ Move to Saving Reserve ထဲ amount ထည့်ပြီး Save လုပ်မှသာ တိုးပါမယ်။ Internal plan ဖြစ်သောကြောင့် Income/Expense ထဲ ထပ်မပေါင်းပါ။</div>
+                    <div class="muted" style="margin-top:3px;">Pool allocation ကို ဒီလ Income က အရင် funding လုပ်ပါမယ်။ မလောက်မှသာ Allow လုပ်ပြီး အရင်လ Saving Reserve ကို အသုံးပြုပါမယ်။ မခွဲရသေးတဲ့ Income နဲ့ Pool ထဲ မသုံးဘဲကျန်တဲ့ amount ကို နောက်လ Surplus အဖြစ် Carry Forward လုပ်ပြီး Reserve နဲ့ မရောပါ။</div>
                   </div>
                   <span class="pill Income" id="cashPlanStatus">Carry Forward</span>
                 </div>
@@ -2399,7 +2409,7 @@ input[type="date"]::-webkit-date-and-time-value {
                   <div><label>Carry Forward to Next Month</label><div class="val" id="cashPlanCarry">0 MMK</div></div>
                 </div>
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px;">
-                  <span class="muted" id="cashPlanFormula">Income − Expense − Saving</span>
+                  <span class="muted" id="cashPlanFormula">Unallocated Income + unused envelope balance = next-month surplus</span>
                   <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
                     <button type="button" class="small" id="moveAllToSavingBtn" style="min-width:170px;">Move All to Saving Reserve</button>
                     <button type="button" class="small primary" id="saveCashPlanBtn">Save Surplus Plan</button>
@@ -4055,7 +4065,16 @@ input[type="date"]::-webkit-date-and-time-value {
       // exclude it here so Save does not reduce the same surplus twice.
       const existingReserveSaving = Math.max(0, Number(currentPlan.savingTransfer || 0));
       const effectiveSaving = Math.max(0, Number(vm.totalSaving || 0) - existingReserveSaving);
-      const surplus = Math.max(0, Number(vm.totalIncome || 0) - Number(vm.totalExpense || 0) - effectiveSaving);
+      const income = Math.max(0, Number(vm.totalIncome || 0));
+      const plannedPools = Math.max(0, Number(vm.totalAllocated || 0));
+      const unusedPoolBalance = Array.isArray(vm.pools)
+        ? vm.pools.reduce((sum, pool) => sum + Math.max(0, Number(pool.remaining_balance || 0)), 0)
+        : 0;
+      // Month-end surplus is the cash not assigned to an envelope plus the
+      // positive balance left inside envelopes. Reserve withdrawals are not
+      // added to this figure and therefore cannot be counted twice.
+      const unallocatedIncome = Math.max(0, income - plannedPools);
+      const surplus = Math.max(0, unallocatedIncome + unusedPoolBalance - effectiveSaving);
       const withdrawalInput = Math.max(0, Number($('cashPlanWithdrawal')?.value || currentPlan.savingWithdrawal || 0));
       const withdrawal = Math.min(withdrawalInput, reserveBalance);
       // A reserve withdrawal is a separate funding source for Pool allocation;
@@ -4092,7 +4111,7 @@ input[type="date"]::-webkit-date-and-time-value {
       if ($('cashPlanAvailable')) $('cashPlanAvailable').textContent = `${fmtNum(nums.surplus)} ${cur}`;
       if ($('cashPlanReserveBalance')) $('cashPlanReserveBalance').textContent = `${fmtNum(nums.reserveBalance)} ${cur}`;
       if ($('cashPlanCarry')) $('cashPlanCarry').textContent = `${fmtNum(nums.carry)} ${cur}`;
-      if ($('cashPlanFormula')) $('cashPlanFormula').textContent = `Income − Expense − Other Saving = Surplus ${fmtNum(nums.surplus)}; Opening ${fmtNum(nums.opening)} + Surplus − Move to Reserve ${fmtNum(nums.saving)} = Carry Forward`;
+      if ($('cashPlanFormula')) $('cashPlanFormula').textContent = `Income − Expense − Other Saving = unused envelope surplus ${fmtNum(nums.surplus)}; Opening Carry Forward ${fmtNum(nums.opening)} + Surplus − Move to Reserve ${fmtNum(nums.saving)} = Next Month Surplus ${fmtNum(nums.carry)}`;
       if ($('cashPlanStatus')) {
         $('cashPlanStatus').textContent = nums.saving > 0 ? `Saving ${fmtNum(nums.saving)} ${cur} + Carry Forward` : 'Carry Forward';
         $('cashPlanStatus').className = `pill ${nums.saving > 0 ? 'Saving' : 'Income'}`;
@@ -4146,6 +4165,8 @@ input[type="date"]::-webkit-date-and-time-value {
       if ($('poolMgrTotalBudgetSub')) $('poolMgrTotalBudgetSub').textContent = `${pools.length} active pools (${state.month})`;
       const funding = getPoolFundingSnapshot();
       if ($('poolMgrTotalBudgetSub')) $('poolMgrTotalBudgetSub').textContent = `${pools.length} active pools · Funding limit: ${fmtNum(funding.total)} ${cur} (Income ${fmtNum(funding.income)} + Saving withdrawal ${fmtNum(funding.savingWithdrawal)})`;
+      if ($('poolMgrIncome')) $('poolMgrIncome').textContent = `${fmtNum(funding.income)} ${cur}`;
+      if ($('poolMgrReserveFunding')) $('poolMgrReserveFunding').textContent = `${fmtNum(funding.savingWithdrawal)} ${cur}`;
       const configuredBudget = Math.max(0, Number(poolVm.rawTotalAllocated ?? totalBudget));
       const additionalSavingNeeded = Math.max(0, configuredBudget - funding.income - funding.savingWithdrawal);
       const fundingAlert = $('poolFundingAlert');
@@ -4281,6 +4302,7 @@ input[type="date"]::-webkit-date-and-time-value {
       const draftTotal = pools.reduce((sum, p) => sum + Math.max(0, Number($(`poolMonthInput_${Number(p.id)}`)?.value ?? p.base_allocated_amount ?? 0)), 0);
       await hydrateCashReservePlan(state.wsId, state.month);
       const currentPlan = getCashReservePlan(state.wsId, state.month);
+      const originalReservePlan = { ...currentPlan };
       const requiredWithdrawal = Math.max(0, draftTotal - funding.income);
       const additionalWithdrawal = Math.max(0, requiredWithdrawal - Number(currentPlan.savingWithdrawal || 0));
       if (additionalWithdrawal > 0.000001 && !$('allowPoolSavingWithdrawal')?.checked) {
@@ -4315,6 +4337,16 @@ input[type="date"]::-webkit-date-and-time-value {
         const { payload, error } = buildPoolPatchPayload(pid);
         if (error) { errCount++; continue; }
         try { await apiFetch(`/api/workspaces/${encWs}/pools/${pid}`, { method: 'PATCH', body: JSON.stringify(payload) }); dirtyPoolIds.delete(pid); savedCount++; } catch { errCount++; }
+      }
+      // Do not leave a reserve withdrawal behind when the Pool save was only
+      // partially successful.
+      if (errCount > 0 && additionalWithdrawal > 0) {
+        await saveCashReservePlan(state.wsId, state.month, {
+          savingTransfer: originalReservePlan.savingTransfer,
+          savingWithdrawal: originalReservePlan.savingWithdrawal,
+          reserveBalance: originalReservePlan.reserveBalance,
+          carryForward: originalReservePlan.carryForward
+        });
       }
       if (btn) btn.disabled = false;
       if (cancelBtn) cancelBtn.disabled = false;
@@ -4478,7 +4510,9 @@ input[type="date"]::-webkit-date-and-time-value {
         const spent = hasTx ? txSpent : Number(p.spent_amount || 0);
         const topup = hasTx ? Number(topupByPoolId.get(pid) || 0) : Number(p.topup_amount || 0);
         const fx = effectsByPool.get(pid) || { rolloverIn: 0, borrowedIn: 0, lentOut: 0, transferIn: 0, transferOut: 0, netDelta: 0 };
-        const available = Math.max(0, baseAlloc + topup + fx.netDelta);
+        // Income funds the envelope allocation; pool-linked Income and legacy
+        // ledger effects remain informational and cannot create extra budget.
+        const available = Math.max(0, baseAlloc);
         const remaining = available - spent;
         const util = available > 0 ? Math.round((spent / available) * 1000) / 10 : (spent > 0 ? 100 : 0);
         const status = remaining < 0 ? 'over_budget' : util >= 80 ? 'warning' : 'healthy';
@@ -4505,7 +4539,9 @@ input[type="date"]::-webkit-date-and-time-value {
         const baseAlloc = (p.override_amount !== null && p.override_amount !== undefined) ? Number(p.override_amount) : Number(p.allocated_amount ?? p.default_amount ?? 0);
         const topup = Number(p.topup_amount || 0);
         const fx = effectsByPool.get(pid) || { rolloverIn: 0, borrowedIn: 0, lentOut: 0, transferIn: 0, transferOut: 0, netDelta: 0 };
-        const available = Math.max(0, baseAlloc + topup + fx.netDelta);
+        // Legacy ledger values are displayed for history only; they do not
+        // inflate this month's envelope allocation.
+        const available = Math.max(0, baseAlloc);
         const spent = Number(p.spent_amount || 0);
         const remaining = available - spent;
         const util = available > 0 ? Math.round((spent / available) * 1000) / 10 : (spent > 0 ? 100 : 0);
