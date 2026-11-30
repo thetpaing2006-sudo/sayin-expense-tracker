@@ -379,12 +379,19 @@ async function getMonthCloseSnapshot(db: D1Database, wsId: string, month: string
                                                AND category <> 'Saving Reserve'
                                                AND COALESCE(NULLIF(UPPER(native_currency), 'MMK'), NULLIF(UPPER(currency), ''), 'MMK') = ?`)
     .bind(wsId, month, currency).first<{ manual_saving: number }>()
+  const expenseRow = await db.prepare(`SELECT COALESCE(SUM(amount_mmk), 0) AS total_expense
+                                        FROM transactions
+                                        WHERE workspace_id = ? AND tx_month = ? AND entry_type = 'Expense'
+                                          AND COALESCE(NULLIF(UPPER(native_currency), 'MMK'), NULLIF(UPPER(currency), ''), 'MMK') = ?`)
+    .bind(wsId, month, currency).first<{ total_expense: number }>()
   const totalPoolAllocation = pools.reduce((sum: number, pool: any) => sum + Math.max(0, Number(pool.available_budget || pool.allocated_amount || 0)), 0)
   const totalPoolSpent = pools.reduce((sum: number, pool: any) => sum + Math.max(0, Number(pool.spent_amount || 0)), 0)
   const poolBalance = pools.reduce((sum: number, pool: any) => sum + Math.max(0, Number(pool.remaining_balance || 0)), 0)
   const unallocatedFunding = Math.max(0, funding.total - totalPoolAllocation)
   const reserveDeposit = Math.max(0, Number(reservePlan?.saving_transfer || 0))
   const manualSaving = Math.max(0, Number(manualSavingRow?.manual_saving || 0))
+  const totalExpense = Math.max(0, Number(expenseRow?.total_expense || 0))
+  const nonPoolExpense = Math.max(0, totalExpense - totalPoolSpent)
   const savingAllocations = reserveDeposit + manualSaving
   return {
     currency,
@@ -396,7 +403,8 @@ async function getMonthCloseSnapshot(db: D1Database, wsId: string, month: string
     unallocatedFunding,
     reserveDeposit,
     manualSaving,
-    nextMonthSurplus: Math.max(0, unallocatedFunding + poolBalance - savingAllocations),
+    nonPoolExpense,
+    nextMonthSurplus: Math.max(0, unallocatedFunding + poolBalance - nonPoolExpense - savingAllocations),
     pools: pools.map((pool: any) => ({ id: Number(pool.id), pool_name: pool.pool_name, allocated: Number(pool.available_budget || pool.allocated_amount || 0), spent: Number(pool.spent_amount || 0), remaining: Math.max(0, Number(pool.remaining_balance || 0)) }))
   }
 }
