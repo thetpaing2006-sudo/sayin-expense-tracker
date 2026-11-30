@@ -4335,7 +4335,7 @@ input[type="date"]::-webkit-date-and-time-value {
             <td><span class="pill ${escapeHtml(r.entry_type)}">${escapeHtml(r.entry_type)}</span></td>
             <td>${r.pool_name ? `<span class="pill Pool">${escapeHtml(r.pool_name)}</span>` : '<span class="muted">General</span>'}</td>
             <td>${escapeHtml(r.category)}</td>
-            <td><strong>${fmtNum(r.amount_mmk)}</strong> ${escapeHtml(r.currency || r.native_currency || cur)}</td>
+            <td><strong>${fmtNum(r.amount_mmk)}</strong> ${escapeHtml(getTransactionCurrency(r))}</td>
             <td>${escapeHtml(r.payment_method || '-')}</td>
             <td>${escapeHtml(r.notes || '-')}</td>
           </tr>
@@ -6032,7 +6032,7 @@ input[type="date"]::-webkit-date-and-time-value {
                 <td>${r.pool_name ? `<span class="pill Pool">${escapeHtml(r.pool_name)}</span>` : '<span class="muted">General</span>'}</td>
                 <td>${escapeHtml(r.category)}</td>
                 <td>
-                  <strong>${fmtNum(r.amount_mmk)}</strong> ${escapeHtml(r.currency || r.native_currency || cur)}
+                  <strong>${fmtNum(r.amount_mmk)}</strong> ${escapeHtml(getTransactionCurrency(r))}
 
                 </td>
                 <td>${escapeHtml(r.payment_method || '-')}</td>
@@ -6875,6 +6875,9 @@ input[type="date"]::-webkit-date-and-time-value {
         let grandTotal = 0;
 
         (rows || []).forEach((tx) => {
+          // Category totals and detail rows are for the workspace currency only.
+          // A THB/USD/SGD transaction must never be shown as an MMK category item.
+          if (typeof isWorkspaceCurrencyTransaction === 'function' && !isWorkspaceCurrencyTransaction(tx)) return;
           const catName = String(tx.category || 'Uncategorized').trim() || 'Uncategorized';
           const eType = String(tx.entry_type || 'Expense').trim();
           const key = `${eType}::${catName.toLowerCase()}`;
@@ -6924,7 +6927,7 @@ input[type="date"]::-webkit-date-and-time-value {
               <td>${escapeHtml(normalizeIsoDate(r.tx_date) || r.tx_date || '-')}</td>
               <td>${escapeHtml(r.member_name || '-')}</td>
               <td>${r.pool_name ? `<span class="pill Pool">${escapeHtml(r.pool_name)}</span>` : '<span class="muted">General</span>'}</td>
-              <td><strong>${fmtNum(r.amount_mmk)}</strong> ${escapeHtml(cur)}</td>
+              <td><strong>${fmtNum(r.amount_mmk)}</strong> ${escapeHtml(getTransactionCurrency(r))}</td>
               <td>${escapeHtml(r.payment_method || '-')}</td>
               <td>${escapeHtml(r.notes || '-')}</td>
             </tr>
