@@ -128,6 +128,24 @@ async function ensureBudgetPoolSchema(db: D1Database) {
     // Column already exists
   }
 
+  try {
+    await db.prepare("ALTER TABLE transactions ADD COLUMN native_currency TEXT NOT NULL DEFAULT 'MMK'").run()
+  } catch {
+    // Column already exists
+  }
+
+  try {
+    await db.prepare('ALTER TABLE transactions ADD COLUMN native_amount REAL').run()
+  } catch {
+    // Column already exists
+  }
+
+  try {
+    await db.prepare('ALTER TABLE transactions ADD COLUMN exchange_rate REAL NOT NULL DEFAULT 1').run()
+  } catch {
+    // Column already exists
+  }
+
   poolSchemaReady = true
 }
 
@@ -1234,6 +1252,15 @@ app.post('/api/workspaces/:wsId/transactions', async (c) => {
     const entryType = String(body.entry_type || 'Expense').trim()
     const category = String(body.category || '').trim()
     const amountMmk = Number(String(body.amount_mmk ?? 0).replace(/,/g, ''))
+    const nativeCurrency = String(body.native_currency || 'MMK').trim().toUpperCase() || 'MMK'
+    const rawNativeAmt = body.native_amount !== undefined && body.native_amount !== null && String(body.native_amount).trim() !== ''
+      ? Number(String(body.native_amount).replace(/,/g, ''))
+      : amountMmk
+    const nativeAmount = Number.isFinite(rawNativeAmt) && rawNativeAmt > 0 ? rawNativeAmt : amountMmk
+    const rawExRate = body.exchange_rate !== undefined && body.exchange_rate !== null && String(body.exchange_rate).trim() !== ''
+      ? Number(String(body.exchange_rate).replace(/,/g, ''))
+      : (nativeCurrency === 'MMK' ? 1 : (nativeAmount > 0 ? amountMmk / nativeAmount : 1))
+    const exchangeRate = Number.isFinite(rawExRate) && rawExRate > 0 ? rawExRate : 1
     const paymentMethod = String(body.payment_method || 'Cash').trim()
     const notes = body.notes ? String(body.notes).trim() : null
 
@@ -1277,10 +1304,10 @@ app.post('/api/workspaces/:wsId/transactions', async (c) => {
     const result = await c.env.family_expense_portal_db
       .prepare(
         `INSERT INTO transactions
-         (workspace_id, user_id, tx_date, member_name, entry_type, category, amount_mmk, payment_method, notes, receipt_key, pool_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         (workspace_id, user_id, tx_date, member_name, entry_type, category, amount_mmk, native_currency, native_amount, exchange_rate, payment_method, notes, receipt_key, pool_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .bind(wsId, user.id, txDate, memberName, entryType, category, amountMmk, paymentMethod, notes, receiptKey, poolId)
+      .bind(wsId, user.id, txDate, memberName, entryType, category, amountMmk, nativeCurrency, nativeAmount, exchangeRate, paymentMethod, notes, receiptKey, poolId)
       .run()
 
     return c.json({ success: true, id: result.meta.last_row_id, receipt_key: receiptKey, pool_id: poolId }, 201)
@@ -1301,7 +1328,7 @@ app.patch('/api/workspaces/:wsId/transactions/:id', async (c) => {
     const existing = await c.env.family_expense_portal_db
       .prepare('SELECT * FROM transactions WHERE id = ? AND workspace_id = ?')
       .bind(id, wsId)
-      .first<{ tx_date: string; member_name: string; entry_type: string; category: string; amount_mmk: number; payment_method: string; notes: string | null; pool_id: number | null }>()
+      .first<{ tx_date: string; member_name: string; entry_type: string; category: string; amount_mmk: number; native_currency?: string; native_amount?: number | null; exchange_rate?: number; payment_method: string; notes: string | null; pool_id: number | null }>()
     if (!existing) return c.json({ error: 'Transaction not found' }, 404)
 
     const body = await c.req.json().catch(() => ({}))
@@ -1310,6 +1337,15 @@ app.patch('/api/workspaces/:wsId/transactions/:id', async (c) => {
     const entryType = typeof body.entry_type === 'string' && ['Income', 'Expense', 'Saving'].includes(body.entry_type) ? body.entry_type : existing.entry_type
     const category = typeof body.category === 'string' && body.category.trim() ? body.category.trim() : existing.category
     const amountMmk = body.amount_mmk !== undefined ? Number(String(body.amount_mmk).replace(/,/g, '')) : existing.amount_mmk
+    const nativeCurrency = body.native_currency !== undefined
+      ? (String(body.native_currency || 'MMK').trim().toUpperCase() || 'MMK')
+      : (existing.native_currency || 'MMK')
+    const nativeAmount = body.native_amount !== undefined
+      ? (body.native_amount !== null && String(body.native_amount).trim() !== '' ? Number(String(body.native_amount).replace(/,/g, '')) : amountMmk)
+      : (nativeCurrency === 'MMK' ? amountMmk : (existing.native_amount ?? amountMmk))
+    const exchangeRate = body.exchange_rate !== undefined
+      ? (Number(String(body.exchange_rate).replace(/,/g, '')) || 1)
+      : (nativeCurrency === 'MMK' ? 1 : (existing.exchange_rate || (nativeAmount > 0 ? amountMmk / nativeAmount : 1)))
     const paymentMethod = typeof body.payment_method === 'string' && body.payment_method.trim() ? body.payment_method.trim() : existing.payment_method
     const notes = body.notes !== undefined ? (body.notes ? String(body.notes).trim() : null) : existing.notes
     const poolId = body.pool_id !== undefined ? (body.pool_id ? Number(body.pool_id) : null) : existing.pool_id
@@ -1319,10 +1355,10 @@ app.patch('/api/workspaces/:wsId/transactions/:id', async (c) => {
     await c.env.family_expense_portal_db
       .prepare(
         `UPDATE transactions
-         SET tx_date = ?, member_name = ?, entry_type = ?, category = ?, amount_mmk = ?, payment_method = ?, notes = ?, pool_id = ?
+         SET tx_date = ?, member_name = ?, entry_type = ?, category = ?, amount_mmk = ?, native_currency = ?, native_amount = ?, exchange_rate = ?, payment_method = ?, notes = ?, pool_id = ?
          WHERE id = ? AND workspace_id = ?`
       )
-      .bind(txDate, memberName, entryType, category, amountMmk, paymentMethod, notes, poolId, id, wsId)
+      .bind(txDate, memberName, entryType, category, amountMmk, nativeCurrency, nativeAmount, exchangeRate, paymentMethod, notes, poolId, id, wsId)
       .run()
 
     const updated = await c.env.family_expense_portal_db
