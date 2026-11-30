@@ -1212,6 +1212,19 @@ app.get('/api/workspaces/:wsId/pools', async (c) => {
 
   const month = String(c.req.query('month') || new Date().toISOString().slice(0, 7)).trim()
   const pools = await getPoolsWithBalances(c.env.family_expense_portal_db, wsId, user.id, month)
+  const previousPools = await getPoolsWithBalances(c.env.family_expense_portal_db, wsId, user.id, previousMonthString(month))
+  const previousByName = new Map(previousPools.map((pool: any) => [String(pool.pool_name), pool]))
+  const poolsWithSuggestions = pools.map((pool: any) => {
+    const previous = previousByName.get(String(pool.pool_name))
+    return {
+      ...pool,
+      previous_month: previousMonthString(month),
+      previous_allocated_amount: Number(previous?.available_budget ?? previous?.allocated_amount ?? 0),
+      previous_spent_amount: Number(previous?.spent_amount || 0),
+      previous_remaining_balance: Number(previous?.remaining_balance || 0),
+      suggested_allocation: Math.max(0, Number(previous?.spent_amount || 0))
+    }
+  })
   const totalDefault = pools.reduce((acc, p) => acc + p.default_amount, 0)
   const totalAllocated = pools.reduce((acc, p) => acc + p.allocated_amount, 0)
   const totalSpent = pools.reduce((acc, p) => acc + p.spent_amount, 0)
@@ -1226,7 +1239,7 @@ app.get('/api/workspaces/:wsId/pools', async (c) => {
       total_spent: totalSpent,
       total_remaining: totalRemaining,
     },
-    data: pools,
+    data: poolsWithSuggestions,
   })
 })
 
