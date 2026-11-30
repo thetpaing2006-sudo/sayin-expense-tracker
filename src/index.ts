@@ -1032,7 +1032,12 @@ app.put('/api/workspaces/:wsId/cash-reserve', async (c) => {
     await c.env.family_expense_portal_db.prepare('DELETE FROM transactions WHERE id = ? AND workspace_id = ?').bind(reserveTx.id, wsId).run()
   }
 
-  return c.json({ success: true, data: { workspace_id: wsId, tx_month: month, currency, saving_transfer: savingTransfer, saving_withdrawal: savingWithdrawal, carry_forward: carryForward, saving_transaction_id: reserveTx?.id || null } })
+  const updatedReserveRow = await c.env.family_expense_portal_db
+    .prepare(`SELECT COALESCE(SUM(saving_transfer - saving_withdrawal), 0) AS reserve_balance
+              FROM cash_reserve_plans WHERE workspace_id = ? AND currency = ?`)
+    .bind(wsId, currency)
+    .first<{ reserve_balance: number }>()
+  return c.json({ success: true, data: { workspace_id: wsId, tx_month: month, currency, saving_transfer: savingTransfer, saving_withdrawal: savingWithdrawal, carry_forward: carryForward, reserve_balance: Math.max(0, Number(updatedReserveRow?.reserve_balance || 0)), saving_transaction_id: reserveTx?.id || null } })
 })
 
 app.get('/api/workspaces/:wsId/pools', async (c) => {
