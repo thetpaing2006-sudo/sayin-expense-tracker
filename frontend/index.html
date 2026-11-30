@@ -4006,6 +4006,7 @@ input[type="date"]::-webkit-date-and-time-value {
         reserveBalance: Math.max(0, Number(row.reserveBalance || 0)),
         openingReserveBalance: Math.max(0, Number(row.openingReserveBalance || 0)),
         carryForward: Math.max(0, Number(row.carryForward || 0)),
+        openingCarryForward: Math.max(0, Number(row.openingCarryForward || 0)),
         savedAt: row.savedAt || null
       };
     }
@@ -4020,6 +4021,7 @@ input[type="date"]::-webkit-date-and-time-value {
         reserveBalance: Math.max(0, Number(plan.reserveBalance || 0)),
         openingReserveBalance: Math.max(0, Number(plan.openingReserveBalance || 0)),
         carryForward: Math.max(0, Number(plan.carryForward || 0)),
+        openingCarryForward: Math.max(0, Number(plan.openingCarryForward || 0)),
         savedAt: new Date().toISOString()
       };
       try { localStorage.setItem(STORAGE_KEYS.cashReserve, JSON.stringify(all)); } catch {}
@@ -4036,7 +4038,8 @@ input[type="date"]::-webkit-date-and-time-value {
           savingWithdrawal: Number(d.saving_withdrawal ?? localPlan.savingWithdrawal ?? 0),
           reserveBalance: Number(d.reserve_balance ?? localPlan.reserveBalance ?? 0),
           openingReserveBalance: Number(d.opening_reserve_balance ?? localPlan.openingReserveBalance ?? 0),
-          carryForward: Number(d.carry_forward ?? localPlan.carryForward ?? 0)
+          carryForward: Number(d.carry_forward ?? localPlan.carryForward ?? 0),
+          openingCarryForward: Number(d.opening_carry_forward ?? localPlan.openingCarryForward ?? 0)
         });
         if (String(wsId) === String(state.wsId) && String(month) === String(state.month)) state.cashPlanDraft = null;
       } catch {
@@ -4050,7 +4053,8 @@ input[type="date"]::-webkit-date-and-time-value {
         savingWithdrawal: Math.max(0, Number(plan.savingWithdrawal || 0)),
         reserveBalance: Math.max(0, Number(plan.reserveBalance ?? 0)),
         openingReserveBalance: Math.max(0, Number(plan.openingReserveBalance ?? 0)),
-        carryForward: Math.max(0, Number(plan.carryForward || 0))
+        carryForward: Math.max(0, Number(plan.carryForward || 0)),
+        openingCarryForward: Math.max(0, Number(plan.openingCarryForward ?? getCashReservePlan(wsId, getPreviousMonthStr(month)).carryForward ?? 0))
       };
       cacheCashReservePlan(wsId, month, normalized);
       try {
@@ -4093,7 +4097,8 @@ input[type="date"]::-webkit-date-and-time-value {
       const cur = String(state.settings?.currency || 'MMK').toUpperCase();
       const vm = typeof buildMonthlyViewModel === 'function' ? buildMonthlyViewModel() : { totalIncome: 0, totalExpense: 0, totalSaving: 0 };
       const currentPlan = getCashReservePlan(state.wsId, state.month);
-      const opening = getCashReservePlan(state.wsId, getPreviousMonthStr(state.month)).carryForward;
+      const openingPlan = getCashReservePlan(state.wsId, getPreviousMonthStr(state.month));
+      const opening = Math.max(0, Number(currentPlan.openingCarryForward ?? openingPlan.carryForward ?? 0));
       const reserveBalance = Math.max(0, Number(currentPlan.reserveBalance || 0));
       const openingReserve = Math.max(0, Number(currentPlan.openingReserveBalance || 0));
       // The auto-created Saving Reserve transaction is already represented by savingTransfer;
@@ -4134,13 +4139,11 @@ input[type="date"]::-webkit-date-and-time-value {
       let nums = getCashPlanNumbers();
       const withdrawalInput = $('cashPlanWithdrawal');
       if (withdrawalInput) {
-        withdrawalInput.max = String(nums.openingReserve);
         const safeWithdrawal = Math.min(Math.max(0, Number(withdrawalInput.value || 0)), nums.openingReserve);
         if (document.activeElement !== withdrawalInput && Number(withdrawalInput.value || 0) !== safeWithdrawal) withdrawalInput.value = safeWithdrawal;
       }
       const savingInput = $('cashPlanSaving');
       if (savingInput) {
-        savingInput.max = String(nums.available);
         const safeValue = Math.min(Math.max(0, Number(savingInput.value || 0)), nums.available);
         if (document.activeElement !== savingInput && Number(savingInput.value || 0) !== safeValue) savingInput.value = safeValue;
         nums = getCashPlanNumbers();
@@ -4154,7 +4157,6 @@ input[type="date"]::-webkit-date-and-time-value {
       if ($('cashPlanReserveBalance')) $('cashPlanReserveBalance').textContent = `${fmtNum(nums.reserveBalance)} ${cur}`;
       if ($('cashPlanReserveAfterFunding')) $('cashPlanReserveAfterFunding').textContent = `${fmtNum(Math.max(0, nums.openingReserve - nums.withdrawal))} ${cur}`;
       if ($('cashPlanCarryInput')) {
-        $('cashPlanCarryInput').max = String(Math.max(0, nums.surplus - nums.saving));
         const carryValue = Math.min(Math.max(0, Number($('cashPlanCarryInput').value || 0)), Math.max(0, nums.surplus - nums.saving));
         if (document.activeElement !== $('cashPlanCarryInput') && Number($('cashPlanCarryInput').value || 0) !== carryValue) $('cashPlanCarryInput').value = carryValue;
       }
