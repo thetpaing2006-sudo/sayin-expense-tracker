@@ -2357,7 +2357,10 @@ input[type="date"]::-webkit-date-and-time-value {
                 </div>
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px;">
                   <span class="muted" id="cashPlanFormula">Income − Expense − Saving</span>
-                  <button type="button" class="small primary" id="saveCashPlanBtn">Save Surplus Plan</button>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
+                    <button type="button" class="small" id="moveAllToSavingBtn">Move All to Saving Reserve</button>
+                    <button type="button" class="small primary" id="saveCashPlanBtn">Save Surplus Plan</button>
+                  </div>
                 </div>
               </div>
 
@@ -3632,6 +3635,10 @@ input[type="date"]::-webkit-date-and-time-value {
         state.sixMonthTrend = sixMonths.map((ym) => trendMap.get(ym) || { month: ym, income: 0, expense: 0, saving: 0 });
 
         await hydrateMonthLedgerFromBackend(ws, m);
+        await Promise.all([
+          hydrateCashReservePlan(ws, state.month),
+          hydrateCashReservePlan(ws, getPreviousMonthStr(state.month))
+        ]);
         renderFormOptions();
         renderSettingsForm(memRes.data || []);
         renderCategories();
@@ -3905,7 +3912,7 @@ input[type="date"]::-webkit-date-and-time-value {
       };
     }
 
-    function saveCashReservePlan(wsId, month, plan) {
+    function cacheCashReservePlan(wsId, month, plan) {
       const all = readCashReserveLedger();
       const key = String(wsId || '');
       if (!all[key]) all[key] = {};
@@ -3916,6 +3923,42 @@ input[type="date"]::-webkit-date-and-time-value {
       };
       try { localStorage.setItem(STORAGE_KEYS.cashReserve, JSON.stringify(all)); } catch {}
       state.cashReservePlan = getCashReservePlan(wsId, month);
+    }
+
+    async function hydrateCashReservePlan(wsId, month) {
+      const localPlan = getCashReservePlan(wsId, month);
+      try {
+        const res = await apiFetch(`/api/workspaces/${encodeURIComponent(wsId)}/cash-reserve?month=${encodeURIComponent(month)}`);
+        const d = res.data || {};
+        cacheCashReservePlan(wsId, month, {
+          savingTransfer: Number(d.saving_transfer ?? localPlan.savingTransfer ?? 0),
+          carryForward: Number(d.carry_forward ?? localPlan.carryForward ?? 0)
+        });
+      } catch {
+        state.cashReservePlan = localPlan;
+      }
+    }
+
+    async function saveCashReservePlan(wsId, month, plan) {
+      const normalized = {
+        savingTransfer: Math.max(0, Number(plan.savingTransfer || 0)),
+        carryForward: Math.max(0, Number(plan.carryForward || 0))
+      };
+      cacheCashReservePlan(wsId, month, normalized);
+      try {
+        await apiFetch(`/api/workspaces/${encodeURIComponent(wsId)}/cash-reserve`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            month,
+            currency: String(state.settings?.currency || 'MMK').toUpperCase(),
+            saving_transfer: normalized.savingTransfer,
+            carry_forward: normalized.carryForward
+          })
+        });
+      } catch {
+        // Local cache remains as a fallback if the new endpoint is not deployed yet.
+      }
     }
 
     function getPreviousMonthStr(month) {
@@ -3954,9 +3997,14 @@ input[type="date"]::-webkit-date-and-time-value {
     }
 
     $('cashPlanSaving')?.addEventListener('input', renderCashReservePlan);
-    $('saveCashPlanBtn')?.addEventListener('click', () => {
+    $('moveAllToSavingBtn')?.addEventListener('click', () => {
       const nums = getCashPlanNumbers();
-      saveCashReservePlan(state.wsId, state.month, { savingTransfer: nums.saving, carryForward: nums.carry });
+      if ($('cashPlanSaving')) $('cashPlanSaving').value = nums.available;
+      renderCashReservePlan();
+    });
+    $('saveCashPlanBtn')?.addEventListener('click', async () => {
+      const nums = getCashPlanNumbers();
+      await saveCashReservePlan(state.wsId, state.month, { savingTransfer: nums.saving, carryForward: nums.carry });
       renderCashReservePlan();
       toast(`Saved: ${fmtNum(nums.saving)} ${nums.cur} to reserve; ${fmtNum(nums.carry)} ${nums.cur} carried forward`, 'success');
     });
