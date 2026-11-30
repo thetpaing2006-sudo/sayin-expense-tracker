@@ -2040,7 +2040,7 @@ input[type="date"]::-webkit-date-and-time-value {
                   <span class="kpi-tag" id="kpiSavingTag">Reserve</span>
                 </div>
                 <div class="val sav" id="kpiSaving">0</div>
-                <div class="sub" id="kpiSavingSub">Period saving</div>
+                <div class="sub" id="kpiSavingSub">Monthly Saving Flow (includes Reserve movement)</div>
               </div>
               <div class="kpi inc-border" id="kpiPoolRemCard">
                 <div class="kpi-head-row">
@@ -2390,7 +2390,8 @@ input[type="date"]::-webkit-date-and-time-value {
                   <span class="pill Income" id="cashPlanStatus">Carry Forward</span>
                 </div>
                 <div class="grid-4" style="align-items:end;">
-                  <div><label>Opening Carry Forward</label><div class="val" id="cashPlanOpening">0 MMK</div></div>
+                  <div><label>Opening Carry Forward (Non-Reserve)</label><div class="val" id="cashPlanOpening">0 MMK</div></div>
+                  <div><label>Opening Saving Reserve</label><div class="val" id="cashPlanOpeningReserve">0 MMK</div></div>
                   <div><label>Current Month Surplus</label><div class="val inc" id="cashPlanAvailable">0 MMK</div></div>
                   <div><label>Saving Reserve Balance</label><div class="val" id="cashPlanReserveBalance">0 MMK</div></div>
                   <div><label>Use from Saving Reserve</label><input type="number" id="cashPlanWithdrawal" min="0" max="0" step="any" value="0" placeholder="0" /></div>
@@ -3961,6 +3962,7 @@ input[type="date"]::-webkit-date-and-time-value {
         savingTransfer: Math.max(0, Number(row.savingTransfer || 0)),
         savingWithdrawal: Math.max(0, Number(row.savingWithdrawal || 0)),
         reserveBalance: Math.max(0, Number(row.reserveBalance || 0)),
+        openingReserveBalance: Math.max(0, Number(row.openingReserveBalance || 0)),
         carryForward: Math.max(0, Number(row.carryForward || 0)),
         savedAt: row.savedAt || null
       };
@@ -3974,6 +3976,7 @@ input[type="date"]::-webkit-date-and-time-value {
         savingTransfer: Math.max(0, Number(plan.savingTransfer || 0)),
         savingWithdrawal: Math.max(0, Number(plan.savingWithdrawal || 0)),
         reserveBalance: Math.max(0, Number(plan.reserveBalance || 0)),
+        openingReserveBalance: Math.max(0, Number(plan.openingReserveBalance || 0)),
         carryForward: Math.max(0, Number(plan.carryForward || 0)),
         savedAt: new Date().toISOString()
       };
@@ -3990,6 +3993,7 @@ input[type="date"]::-webkit-date-and-time-value {
           savingTransfer: Number(d.saving_transfer ?? localPlan.savingTransfer ?? 0),
           savingWithdrawal: Number(d.saving_withdrawal ?? localPlan.savingWithdrawal ?? 0),
           reserveBalance: Number(d.reserve_balance ?? localPlan.reserveBalance ?? 0),
+          openingReserveBalance: Number(d.opening_reserve_balance ?? localPlan.openingReserveBalance ?? 0),
           carryForward: Number(d.carry_forward ?? localPlan.carryForward ?? 0)
         });
       } catch {
@@ -4002,6 +4006,7 @@ input[type="date"]::-webkit-date-and-time-value {
         savingTransfer: Math.max(0, Number(plan.savingTransfer || 0)),
         savingWithdrawal: Math.max(0, Number(plan.savingWithdrawal || 0)),
         reserveBalance: Math.max(0, Number(plan.reserveBalance ?? 0)),
+        openingReserveBalance: Math.max(0, Number(plan.openingReserveBalance ?? 0)),
         carryForward: Math.max(0, Number(plan.carryForward || 0))
       };
       cacheCashReservePlan(wsId, month, normalized);
@@ -4023,7 +4028,8 @@ input[type="date"]::-webkit-date-and-time-value {
           savingTransfer: Number(returned.saving_transfer ?? normalized.savingTransfer),
           savingWithdrawal: Number(returned.saving_withdrawal ?? normalized.savingWithdrawal),
           carryForward: Number(returned.carry_forward ?? normalized.carryForward),
-          reserveBalance: Number(returned.reserve_balance ?? normalized.reserveBalance)
+          reserveBalance: Number(returned.reserve_balance ?? normalized.reserveBalance),
+          openingReserveBalance: Number(returned.opening_reserve_balance ?? normalized.openingReserveBalance)
         });
         return true;
       } catch {
@@ -4082,6 +4088,7 @@ input[type="date"]::-webkit-date-and-time-value {
       }
       if ($('cashPlanMonthLabel')) $('cashPlanMonthLabel').textContent = state.month;
       if ($('cashPlanOpening')) $('cashPlanOpening').textContent = `${fmtNum(nums.opening)} ${cur}`;
+      if ($('cashPlanOpeningReserve')) $('cashPlanOpeningReserve').textContent = `${fmtNum(plan.openingReserveBalance || 0)} ${cur}`;
       if ($('cashPlanAvailable')) $('cashPlanAvailable').textContent = `${fmtNum(nums.surplus)} ${cur}`;
       if ($('cashPlanReserveBalance')) $('cashPlanReserveBalance').textContent = `${fmtNum(nums.reserveBalance)} ${cur}`;
       if ($('cashPlanCarry')) $('cashPlanCarry').textContent = `${fmtNum(nums.carry)} ${cur}`;
@@ -5818,7 +5825,7 @@ input[type="date"]::-webkit-date-and-time-value {
       $('kpiPoolAllocated').textContent = `${fmtNum(totalAllocated)} ${cur}`;
       $('kpiExpense').textContent = `${fmtNum(displayExpense)} ${cur}`;
       if ($('kpiSaving')) $('kpiSaving').textContent = `${fmtNum(displaySaving)} ${cur}`;
-      if ($('kpiSavingSub')) $('kpiSavingSub').textContent = 'Click to view Saving transactions';
+      if ($('kpiSavingSub')) $('kpiSavingSub').textContent = 'Monthly flow · includes Saving Reserve movement';
       const savingCard = $('kpiSavingCard');
       if (savingCard) {
         const openSavingTransactions = () => {
