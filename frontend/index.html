@@ -4014,8 +4014,10 @@ input[type="date"]::-webkit-date-and-time-value {
             carry_forward: normalized.carryForward
           })
         });
+        return true;
       } catch {
         // Local cache remains as a fallback if the new endpoint is not deployed yet.
+        return false;
       }
     }
 
@@ -4193,7 +4195,7 @@ input[type="date"]::-webkit-date-and-time-value {
                 <td><input type="number" step="any" min="0" id="poolDefInput_${pid}" class="pool-amt-input" value="${escapeHtml(p.default_amount)}" oninput="syncPoolDefaultInput(${pid}); markPoolDirty(${pid})" /></td>
                 <td>
                   <div class="row-actions">
-                    <input type="number" step="any" min="0" max="${escapeHtml(funding.total)}" id="poolMonthInput_${pid}" class="pool-amt-input" value="${escapeHtml(p.base_allocated_amount)}" oninput="markPoolDirty(${pid})" />
+                    <input type="number" step="any" min="0" id="poolMonthInput_${pid}" class="pool-amt-input" value="${escapeHtml(p.base_allocated_amount)}" oninput="markPoolDirty(${pid})" />
                     ${isCustom ? `<button type="button" class="small" onclick="resetPoolMonthBudget(${pid})">Reset</button>` : ''}
                   </div>
                 </td>
@@ -4241,12 +4243,30 @@ input[type="date"]::-webkit-date-and-time-value {
       const cancelBtn = $('cancelEditAllPoolsBtn');
       const funding = getPoolFundingSnapshot();
       const draftTotal = pools.reduce((sum, p) => sum + Math.max(0, Number($(`poolMonthInput_${Number(p.id)}`)?.value ?? p.base_allocated_amount ?? 0)), 0);
-      if (draftTotal > funding.total + 0.000001) {
-        toast(`Pool allocation ${fmtNum(draftTotal)} ${state.settings?.currency || 'MMK'} သည် Income + Saving withdrawal ${fmtNum(funding.total)} ထက် မပိုရပါ`, 'error');
+      const currentPlan = getCashReservePlan(state.wsId, state.month);
+      const requiredWithdrawal = Math.max(0, draftTotal - funding.income);
+      const additionalWithdrawal = Math.max(0, requiredWithdrawal - Number(currentPlan.savingWithdrawal || 0));
+      if (additionalWithdrawal > Number(currentPlan.reserveBalance || 0) + 0.000001) {
+        toast(`Pool allocation gap ${fmtNum(requiredWithdrawal)} ${state.settings?.currency || 'MMK'} အတွက် Saving Reserve တွင် လက်ကျန် ${fmtNum(currentPlan.reserveBalance || 0)} သာရှိပါသည်`, 'error');
         return;
       }
       if (btn) { btn.disabled = true; btn.textContent = 'Saving All...'; }
       if (cancelBtn) cancelBtn.disabled = true;
+      if (additionalWithdrawal > 0) {
+        const reserveSaved = await saveCashReservePlan(state.wsId, state.month, {
+          savingTransfer: currentPlan.savingTransfer,
+          savingWithdrawal: requiredWithdrawal,
+          reserveBalance: Math.max(0, Number(currentPlan.reserveBalance || 0) - additionalWithdrawal),
+          carryForward: currentPlan.carryForward
+        });
+        if (!reserveSaved) {
+          if (btn) { btn.disabled = false; btn.textContent = 'Save All Changes'; }
+          if (cancelBtn) cancelBtn.disabled = false;
+          toast('Saving Reserve withdrawal ကို Database ထဲ မသိမ်းနိုင်သေးပါ။ Pool changes မသိမ်းသေးပါ', 'error');
+          return;
+        }
+        toast(`Pool gap ${fmtNum(requiredWithdrawal)} ${state.settings?.currency || 'MMK'} ကို Saving Reserve မှ auto-withdraw လုပ်ပြီးပါပြီ`, 'info');
+      }
       let savedCount = 0, errCount = 0;
       const encWs = encodeURIComponent(state.wsId);
       for (const p of targetPools) {
@@ -4426,11 +4446,10 @@ input[type="date"]::-webkit-date-and-time-value {
 
       const rawTotalAllocated = computedPools.reduce((acc, p) => acc + Number(p.available_budget || 0), 0);
       const fundingLimit = totalIncome + Math.max(0, Number(getCashReservePlan(state.wsId, targetMonth).savingWithdrawal || 0));
-      const fundedPools = capPoolsToFunding(computedPools, fundingLimit);
-      const totalAllocated = fundedPools.reduce((acc, p) => acc + Number(p.available_budget || 0), 0);
-      const totalRemaining = fundedPools.reduce((acc, p) => acc + Number(p.remaining_balance || 0), 0);
+      const totalAllocated = rawTotalAllocated;
+      const totalRemaining = computedPools.reduce((acc, p) => acc + Number(p.remaining_balance || 0), 0);
       const cats = [...catMap.values()].sort((a, b) => Number(b.total_mmk || 0) - Number(a.total_mmk || 0));
-      return { totalIncome, totalExpense, totalSaving, totalAllocated, totalRemaining, rawTotalAllocated, fundingShortfall: Math.max(0, rawTotalAllocated - fundingLimit), unalloc: fundingLimit - totalAllocated, pools: fundedPools, cats, fundingLimit };
+      return { totalIncome, totalExpense, totalSaving, totalAllocated, totalRemaining, rawTotalAllocated, fundingShortfall: Math.max(0, rawTotalAllocated - fundingLimit), unalloc: fundingLimit - totalAllocated, pools: computedPools, cats, fundingLimit };
     }
 
     function buildMonthlyViewModel() {
@@ -4458,10 +4477,9 @@ input[type="date"]::-webkit-date-and-time-value {
       const totalSaving = Number(sum.total_saving || 0);
       const rawTotalAllocated = fallbackPools.reduce((acc, p) => acc + Number(p.available_budget || 0), 0);
       const fundingLimit = totalIncome + Math.max(0, Number(getCashReservePlan(state.wsId, state.month).savingWithdrawal || 0));
-      const fundedPools = capPoolsToFunding(fallbackPools, fundingLimit);
-      const totalAllocated = fundedPools.reduce((acc, p) => acc + Number(p.available_budget || 0), 0);
-      const totalRemaining = fundedPools.reduce((acc, p) => acc + Number(p.remaining_balance || 0), 0);
-      return { isYearly: false, periodMode: 'monthly', periodLabel: state.month, totalIncome, totalExpense, totalSaving, totalAllocated, totalRemaining, rawTotalAllocated, fundingShortfall: Math.max(0, rawTotalAllocated - fundingLimit), unalloc: fundingLimit - totalAllocated, pools: fundedPools, cats: state.categorySummary || [], txList, fundingLimit };
+      const totalAllocated = rawTotalAllocated;
+      const totalRemaining = fallbackPools.reduce((acc, p) => acc + Number(p.remaining_balance || 0), 0);
+      return { isYearly: false, periodMode: 'monthly', periodLabel: state.month, totalIncome, totalExpense, totalSaving, totalAllocated, totalRemaining, rawTotalAllocated, fundingShortfall: Math.max(0, rawTotalAllocated - fundingLimit), unalloc: fundingLimit - totalAllocated, pools: fallbackPools, cats: state.categorySummary || [], txList, fundingLimit };
     }
 
     function buildActiveDashboardViewModel() {
