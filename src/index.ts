@@ -970,7 +970,11 @@ app.get('/api/workspaces/:wsId/cash-reserve', async (c) => {
     .prepare(`SELECT COALESCE(SUM(saving_transfer - saving_withdrawal), 0) AS reserve_balance
               FROM cash_reserve_plans WHERE workspace_id = ? AND currency = COALESCE((SELECT currency FROM workspace_settings WHERE workspace_id = ?), 'MMK')`)
     .bind(wsId, wsId).first<{ reserve_balance: number }>()
-  return c.json({ data: { ...(row || { workspace_id: wsId, tx_month: month, currency: 'MMK', saving_transfer: 0, saving_withdrawal: 0, carry_forward: 0 }), reserve_balance: Number(reserveRow?.reserve_balance || 0) } })
+  const openingReserveRow = await c.env.family_expense_portal_db
+    .prepare(`SELECT COALESCE(SUM(saving_transfer - saving_withdrawal), 0) AS opening_reserve_balance
+              FROM cash_reserve_plans WHERE workspace_id = ? AND tx_month < ? AND currency = COALESCE((SELECT currency FROM workspace_settings WHERE workspace_id = ?), 'MMK')`)
+    .bind(wsId, month, wsId).first<{ opening_reserve_balance: number }>()
+  return c.json({ data: { ...(row || { workspace_id: wsId, tx_month: month, currency: 'MMK', saving_transfer: 0, saving_withdrawal: 0, carry_forward: 0 }), reserve_balance: Math.max(0, Number(reserveRow?.reserve_balance || 0)), opening_reserve_balance: Math.max(0, Number(openingReserveRow?.opening_reserve_balance || 0)) } })
 })
 
 app.put('/api/workspaces/:wsId/cash-reserve', async (c) => {
@@ -1037,7 +1041,12 @@ app.put('/api/workspaces/:wsId/cash-reserve', async (c) => {
               FROM cash_reserve_plans WHERE workspace_id = ? AND currency = ?`)
     .bind(wsId, currency)
     .first<{ reserve_balance: number }>()
-  return c.json({ success: true, data: { workspace_id: wsId, tx_month: month, currency, saving_transfer: savingTransfer, saving_withdrawal: savingWithdrawal, carry_forward: carryForward, reserve_balance: Math.max(0, Number(updatedReserveRow?.reserve_balance || 0)), saving_transaction_id: reserveTx?.id || null } })
+  const updatedOpeningReserveRow = await c.env.family_expense_portal_db
+    .prepare(`SELECT COALESCE(SUM(saving_transfer - saving_withdrawal), 0) AS opening_reserve_balance
+              FROM cash_reserve_plans WHERE workspace_id = ? AND tx_month < ? AND currency = ?`)
+    .bind(wsId, month, currency)
+    .first<{ opening_reserve_balance: number }>()
+  return c.json({ success: true, data: { workspace_id: wsId, tx_month: month, currency, saving_transfer: savingTransfer, saving_withdrawal: savingWithdrawal, carry_forward: carryForward, reserve_balance: Math.max(0, Number(updatedReserveRow?.reserve_balance || 0)), opening_reserve_balance: Math.max(0, Number(updatedOpeningReserveRow?.opening_reserve_balance || 0)), saving_transaction_id: reserveTx?.id || null } })
 })
 
 app.get('/api/workspaces/:wsId/pools', async (c) => {
