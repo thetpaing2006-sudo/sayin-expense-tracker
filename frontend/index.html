@@ -826,6 +826,28 @@ input[type="date"]::-webkit-date-and-time-value {
       min-height: 16px;
       line-height: 1.35;
     }
+
+    .currency-summary-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 12px;
+      margin: -2px 0 16px;
+    }
+    .currency-summary-card {
+      border: 1px solid rgba(56, 189, 248, 0.24);
+      border-radius: 14px;
+      padding: 13px 15px;
+      background: linear-gradient(155deg, rgba(16, 29, 54, 0.72), rgba(9, 17, 34, 0.82));
+      box-shadow: 0 8px 20px rgba(2, 8, 20, 0.24), inset 0 1px 0 rgba(255,255,255,0.12);
+    }
+    .currency-summary-card h3 { margin: 0 0 10px; font-size: 14px; }
+    .currency-summary-lines { display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px 12px; font-size: 12px; }
+    .currency-summary-lines span { display: block; color: var(--muted); font-size: 10px; margin-bottom: 1px; }
+    .currency-summary-lines strong { font-size: 13px; }
+    [data-theme="light"] .currency-summary-card {
+      background: linear-gradient(155deg, rgba(240, 249, 255, 0.98), rgba(255, 255, 255, 0.98));
+      border-color: rgba(2, 132, 199, 0.22);
+    }
     .val.inc { color: var(--income); }
     .val.exp { color: var(--expense); }
     .val.sav { color: var(--saving); }
@@ -2010,6 +2032,8 @@ input[type="date"]::-webkit-date-and-time-value {
               </div>
             </div>
 
+            <div id="currencySummaryGrid" class="currency-summary-grid" aria-live="polite"></div>
+
             <div class="card chart-inspect-card" data-inspect-chart="sixMonthTrend">
               <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
                 <div>
@@ -2673,17 +2697,12 @@ input[type="date"]::-webkit-date-and-time-value {
                   <option value="SGD">SGD (စင်္ကာပူဒေါ်လာ)</option>
                   <option value="USD">USD (အမေရိကန်ဒေါ်လာ)</option>
                 </select>
-                <div class="muted" id="txFxRateHint" style="margin-top: 4px;">Base Currency (<span id="currencyLabel">MMK</span>)</div>
+                <div class="muted" style="margin-top: 4px;">Exchange rate မသုံးပါ</div>
               </div>
               <div>
-                <label for="txAmount">Amount (<span id="txInputCurrencyCode">MMK</span>)</label>
+                <label for="txAmount">Amount (<span id="currencyLabel">MMK</span>)</label>
                 <input type="number" id="txAmount" step="any" min="0.01" required placeholder="0" />
-                <div class="muted" id="txBasePreviewHint" style="margin-top: 4px;">= 0 MMK</div>
-              </div>
-              <div id="txExchangeRateWrap" class="hidden">
-                <label for="txExchangeRate">Rate (1 <span id="txRateFromCode">THB</span> = ? <span id="txRateToCode">MMK</span>)</label>
-                <input type="number" id="txExchangeRate" step="any" min="0.0001" placeholder="130" />
-                <div class="muted" style="margin-top: 4px;">ငွေလဲနှုန်း (ပြင်နိုင်သည်)</div>
+                <div class="muted" id="txBasePreviewHint" style="margin-top: 4px;">Entered amount ကို ဒီ currency နဲ့ပဲ သိမ်းမည်</div>
               </div>
             </div>
 
@@ -3395,105 +3414,18 @@ input[type="date"]::-webkit-date-and-time-value {
     document.querySelectorAll('.nav-tabs button').forEach((btn) => btn.addEventListener('click', () => activateTab(btn.dataset.tab, true)));
     document.querySelectorAll('.launcher-card[data-jump-tab]').forEach((card) => card.addEventListener('click', () => activateTab(card.dataset.jumpTab, true)));
 
-    const DEFAULT_FX_RATES_TO_MMK = {
-      MMK: 1,
-      THB: 130,
-      SGD: 3350,
-      USD: 4500
-    };
-    const FX_RATE_STORAGE_KEY = 'sayin_saved_fx_rates_v1';
-
-    function getSavedFxRates() {
-      try {
-        const raw = localStorage.getItem(FX_RATE_STORAGE_KEY);
-        const parsed = raw ? JSON.parse(raw) : {};
-        return { ...DEFAULT_FX_RATES_TO_MMK, ...(parsed && typeof parsed === 'object' ? parsed : {}) };
-      } catch {
-        return { ...DEFAULT_FX_RATES_TO_MMK };
-      }
-    }
-
-    function saveFxRate(currencyCode, rateVal) {
-      const code = String(currencyCode || 'MMK').toUpperCase();
-      const rate = Number(rateVal);
-      if (code === 'MMK' || !(rate > 0)) return;
-      try {
-        const current = getSavedFxRates();
-        current[code] = rate;
-        localStorage.setItem(FX_RATE_STORAGE_KEY, JSON.stringify(current));
-      } catch {}
-    }
-
-    function computeTxCurrencyAmounts() {
-      const baseCur = (state.settings?.currency || 'MMK').toUpperCase();
-      const nativeCur = ($('txCurrency')?.value || baseCur).toUpperCase();
-      const nativeAmt = Number($('txAmount')?.value || 0);
-      const rateInput = Number($('txExchangeRate')?.value || 0);
-      const exRate = nativeCur === baseCur ? 1 : (rateInput > 0 ? rateInput : (getSavedFxRates()[nativeCur] || 1));
-      const baseAmt = nativeCur === baseCur
-        ? nativeAmt
-        : Math.round((nativeAmt * exRate) * 100) / 100;
-      return { baseCur, nativeCur, nativeAmt, exRate, baseAmt };
-    }
-
-    function syncTxCurrencyUi(presetRate = null) {
-      const baseCur = (state.settings?.currency || 'MMK').toUpperCase();
-      const curSel = $('txCurrency');
-      if (!curSel) return;
-      const nativeCur = (curSel.value || baseCur).toUpperCase();
-      const isForeign = nativeCur !== baseCur;
-
-      if ($('txInputCurrencyCode')) $('txInputCurrencyCode').textContent = nativeCur;
-      if ($('txRateFromCode')) $('txRateFromCode').textContent = nativeCur;
-      if ($('txRateToCode')) $('txRateToCode').textContent = baseCur;
-
-      const rateWrap = $('txExchangeRateWrap');
-      const rateInput = $('txExchangeRate');
-      if (rateWrap) rateWrap.classList.toggle('hidden', !isForeign);
-
-      if (isForeign && rateInput) {
-        if (presetRate !== null && Number(presetRate) > 0) {
-          rateInput.value = String(presetRate);
-        } else if (!Number(rateInput.value) || Number(rateInput.value) === 1) {
-          const saved = getSavedFxRates()[nativeCur] || 1;
-          rateInput.value = String(saved);
-        }
-      } else if (rateInput) {
-        rateInput.value = '1';
-      }
-
-      const { nativeAmt, exRate, baseAmt } = computeTxCurrencyAmounts();
-      if ($('txFxRateHint')) {
-        $('txFxRateHint').textContent = isForeign
-          ? `1 ${nativeCur} = ${fmtNum(exRate)} ${baseCur}`
-          : `Base Currency (${baseCur})`;
-      }
-      if ($('txBasePreviewHint')) {
-        if (isForeign) {
-          $('txBasePreviewHint').textContent = nativeAmt > 0
-            ? `= ${fmtNum(baseAmt)} ${baseCur} (Pool မှ နှုတ်မည့်ပမာဏ)`
-            : `Base (${baseCur}) သို့ အလိုအလျောက် ပြောင်းပေးမည်`;
-        } else {
-          $('txBasePreviewHint').textContent = nativeAmt > 0
-            ? `${fmtNum(nativeAmt)} ${baseCur}`
-            : `Base Currency (${baseCur})`;
-        }
-      }
+    // Each transaction keeps its selected currency and raw amount. Currency conversion is intentionally disabled.
+    function getTransactionAmount() {
+      const amount = Number($('txAmount')?.value || 0);
+      const currency = String($('txCurrency')?.value || state.settings?.currency || 'MMK').trim().toUpperCase() || 'MMK';
+      return { amount, currency };
     }
 
     function openTxModal(editRow = null) {
       const backdrop = $('txModalBackdrop');
       if (!backdrop) return;
-      const baseCur = (state.settings?.currency || 'MMK').toUpperCase();
+      const baseCur = String(state.settings?.currency || 'MMK').trim().toUpperCase() || 'MMK';
       if (editRow) {
-        const rowCur = String(editRow.native_currency || baseCur).toUpperCase();
-        const rowNativeAmt = (editRow.native_amount !== null && editRow.native_amount !== undefined && Number(editRow.native_amount) > 0)
-          ? Number(editRow.native_amount)
-          : Number(editRow.amount_mmk || 0);
-        const rowRate = Number(editRow.exchange_rate) > 0
-          ? Number(editRow.exchange_rate)
-          : (rowCur !== baseCur && rowNativeAmt > 0 ? Number(editRow.amount_mmk || 0) / rowNativeAmt : 1);
-
         $('editingTxId').value = String(editRow.id);
         $('txFormTitle').textContent = 'Edit Transaction';
         $('txDate').value = normalizeIsoDate(editRow.tx_date) || new Date().toISOString().slice(0, 10);
@@ -3503,9 +3435,10 @@ input[type="date"]::-webkit-date-and-time-value {
         $('txCategory').value = editRow.category || '';
         $('txPool').value = editRow.pool_id ? String(editRow.pool_id) : '';
         updatePoolBalanceHint();
-        if ($('txCurrency')) $('txCurrency').value = rowCur;
-        $('txAmount').value = rowNativeAmt || '';
-        syncTxCurrencyUi(rowRate);
+        if ($('txCurrency')) $('txCurrency').value = String(editRow.currency || editRow.native_currency || baseCur).toUpperCase();
+        $('txAmount').value = Number(editRow.amount_mmk || 0) || '';
+        if ($('currencyLabel')) $('currencyLabel').textContent = $('txCurrency')?.value || baseCur;
+        if ($('txBasePreviewHint')) $('txBasePreviewHint').textContent = `Entered amount ကို ဒီ currency နဲ့ပဲ သိမ်းမည်`;
         $('txPayment').value = editRow.payment_method || (state.settings?.payment_methods?.[0] || 'Cash');
         $('txNotes').value = editRow.notes || '';
         $('receiptInputWrap').classList.add('hidden');
@@ -3520,8 +3453,8 @@ input[type="date"]::-webkit-date-and-time-value {
         updatePoolBalanceHint();
         if ($('txCurrency')) $('txCurrency').value = baseCur;
         $('txAmount').value = '';
-        if ($('txExchangeRate')) $('txExchangeRate').value = '';
-        syncTxCurrencyUi();
+        if ($('currencyLabel')) $('currencyLabel').textContent = baseCur;
+        if ($('txBasePreviewHint')) $('txBasePreviewHint').textContent = `Entered amount ကို ဒီ currency နဲ့ပဲ သိမ်းမည်`;
         $('txNotes').value = '';
         $('txReceipt').value = '';
         $('receiptInputWrap').classList.remove('hidden');
@@ -4384,7 +4317,7 @@ input[type="date"]::-webkit-date-and-time-value {
             <td><span class="pill ${escapeHtml(r.entry_type)}">${escapeHtml(r.entry_type)}</span></td>
             <td>${r.pool_name ? `<span class="pill Pool">${escapeHtml(r.pool_name)}</span>` : '<span class="muted">General</span>'}</td>
             <td>${escapeHtml(r.category)}</td>
-            <td><strong>${fmtNum(r.amount_mmk)}</strong> ${escapeHtml(cur)}${(r.native_currency && String(r.native_currency).toUpperCase() !== cur.toUpperCase() && Number(r.native_amount) > 0) ? ` <span class="muted" style="font-size:11px;">(${fmtNum(r.native_amount)} ${escapeHtml(r.native_currency)})</span>` : ''}</td>
+            <td><strong>${fmtNum(r.amount_mmk)}</strong> ${escapeHtml(r.currency || r.native_currency || cur)}</td>
             <td>${escapeHtml(r.payment_method || '-')}</td>
             <td>${escapeHtml(r.notes || '-')}</td>
           </tr>
@@ -5393,18 +5326,59 @@ input[type="date"]::-webkit-date-and-time-value {
         : '<tr><td colspan="5" class="muted">No member transactions for this period.</td></tr>';
     }
 
+    function buildCurrencySummaryList(txList) {
+      const map = new Map();
+      for (const tx of (Array.isArray(txList) ? txList : [])) {
+        const currency = String(tx.currency || tx.native_currency || state.settings?.currency || 'MMK').trim().toUpperCase() || 'MMK';
+        const amount = Number(tx.amount_mmk || 0);
+        if (!Number.isFinite(amount) || amount <= 0) continue;
+        if (!map.has(currency)) map.set(currency, { currency, income: 0, expense: 0, saving: 0, count: 0 });
+        const row = map.get(currency);
+        if (tx.entry_type === 'Income') row.income += amount;
+        else if (tx.entry_type === 'Saving') row.saving += amount;
+        else row.expense += amount;
+        row.count += 1;
+      }
+      return [...map.values()].map((row) => ({
+        ...row,
+        net: row.income - row.expense,
+        afterSaving: row.income - row.expense - row.saving
+      })).sort((a, b) => a.currency.localeCompare(b.currency));
+    }
+
+    function renderCurrencySummaryCards(txList, periodLabel) {
+      const el = $('currencySummaryGrid');
+      if (!el) return [];
+      const rows = buildCurrencySummaryList(txList);
+      el.innerHTML = rows.length
+        ? rows.map((r) => `
+          <div class="currency-summary-card">
+            <h3>${escapeHtml(r.currency)} <span class="muted" style="font-size:11px;font-weight:500;">· ${r.count} item${r.count === 1 ? '' : 's'}</span></h3>
+            <div class="currency-summary-lines">
+              <div><span>Income</span><strong class="val inc">${fmtNum(r.income)} ${escapeHtml(r.currency)}</strong></div>
+              <div><span>Expense</span><strong class="val exp">${fmtNum(r.expense)} ${escapeHtml(r.currency)}</strong></div>
+              <div><span>Saving</span><strong class="val sav">${fmtNum(r.saving)} ${escapeHtml(r.currency)}</strong></div>
+              <div><span>Net (Income − Expense)</span><strong class="${r.net < 0 ? 'val exp' : 'val inc'}">${r.net > 0 ? '+' : ''}${fmtNum(r.net)} ${escapeHtml(r.currency)}</strong></div>
+            </div>
+            <div class="muted" style="font-size:11px;margin-top:9px;">${escapeHtml(periodLabel)} · After Saving: ${fmtNum(r.afterSaving)} ${escapeHtml(r.currency)}</div>
+          </div>
+        `).join('')
+        : '<div class="card muted" style="margin:0;">No transactions found for this period.</div>';
+      return rows;
+    }
+
     function renderDashboard() {
-      const cur = state.settings?.currency || 'MMK';
+      const cur = String(state.settings?.currency || 'MMK').toUpperCase();
       const vm = buildActiveDashboardViewModel();
       const { isYearly, periodMode, periodLabel, totalIncome, totalAllocated, totalExpense, totalSaving, totalRemaining, unalloc, pools, cats, txList } = vm;
 
       const modeSuffix = periodMode === 'yearly' ? '(Year)' : periodMode === 'week' ? '(Week)' : periodMode === 'day' ? '(Day)' : '(Month)';
 
       if ($('dashReportHeading')) $('dashReportHeading').textContent = `Central KPI Grid · ${periodLabel}`;
-      if ($('kpiIncomeLabel')) $('kpiIncomeLabel').textContent = `Total Income ${modeSuffix}`;
-      if ($('kpiPoolAllocLabel')) $('kpiPoolAllocLabel').textContent = `Total Pool Budget ${modeSuffix}`;
-      if ($('kpiExpenseLabel')) $('kpiExpenseLabel').textContent = `Total Expense ${modeSuffix}`;
-      if ($('kpiPoolRemLabel')) $('kpiPoolRemLabel').textContent = `Remaining Balance ${modeSuffix}`;
+      if ($('kpiIncomeLabel')) $('kpiIncomeLabel').textContent = `Total Income (${cur}) ${modeSuffix}`;
+      if ($('kpiPoolAllocLabel')) $('kpiPoolAllocLabel').textContent = `Total Pool Budget (${cur}) ${modeSuffix}`;
+      if ($('kpiExpenseLabel')) $('kpiExpenseLabel').textContent = `Total Expense (${cur}) ${modeSuffix}`;
+      if ($('kpiPoolRemLabel')) $('kpiPoolRemLabel').textContent = `Remaining Balance (${cur}) ${modeSuffix}`;
       if ($('cashflowPeriodTag')) $('cashflowPeriodTag').textContent = periodLabel;
       if ($('catSummaryTitle')) $('catSummaryTitle').textContent = `Category Breakdown (${periodLabel})`;
       if ($('memberReportTitle')) $('memberReportTitle').textContent = `Member Activity Report (${periodLabel})`;
@@ -5412,9 +5386,15 @@ input[type="date"]::-webkit-date-and-time-value {
       if ($('printSubtitle')) $('printSubtitle').textContent = `Period: ${periodLabel} · Currency: ${cur}`;
       if ($('printGeneratedAt')) $('printGeneratedAt').textContent = `Generated: ${new Date().toLocaleString()}`;
 
-      $('kpiIncome').textContent = `${fmtNum(totalIncome)} ${cur}`;
+      const currencyRows = renderCurrencySummaryCards(txList, periodLabel);
+      const baseRow = currencyRows.find((row) => row.currency === cur) || { income: 0, expense: 0, saving: 0, net: 0, afterSaving: 0 };
+      const displayIncome = baseRow.income;
+      const displayExpense = baseRow.expense;
+      const displaySaving = baseRow.saving;
+      const displayNet = baseRow.net;
+      $('kpiIncome').textContent = `${fmtNum(displayIncome)} ${cur}`;
       $('kpiPoolAllocated').textContent = `${fmtNum(totalAllocated)} ${cur}`;
-      $('kpiExpense').textContent = `${fmtNum(totalExpense)} ${cur}`;
+      $('kpiExpense').textContent = `${fmtNum(displayExpense)} ${cur}`;
       $('kpiPoolRemaining').textContent = `${fmtNum(totalRemaining)} ${cur}`;
       $('kpiPoolRemaining').className = `val ${totalRemaining < 0 ? 'exp' : totalRemaining === 0 ? 'warn' : 'inc'}`;
       if ($('kpiPoolRemTag')) {
@@ -5427,15 +5407,15 @@ input[type="date"]::-webkit-date-and-time-value {
         }
       }
 
-      const netCashflowBalance = Number(totalIncome || 0) - Number(totalExpense || 0);
-      if ($('kpiNetBalanceLabel')) $('kpiNetBalanceLabel').textContent = `Net Balance ${modeSuffix}`;
+      const netCashflowBalance = displayNet;
+      if ($('kpiNetBalanceLabel')) $('kpiNetBalanceLabel').textContent = `Net Balance ${modeSuffix} (${cur})`;
       if ($('kpiNetBalance')) {
         $('kpiNetBalance').textContent = `${fmtNum(netCashflowBalance)} ${cur}`;
         $('kpiNetBalance').className = `val ${netCashflowBalance < 0 ? 'exp' : netCashflowBalance === 0 ? 'warn' : 'inc'}`;
       }
       if ($('kpiNetBalanceSub')) {
-        const afterSaving = netCashflowBalance - Number(totalSaving || 0);
-        $('kpiNetBalanceSub').textContent = Number(totalSaving || 0) > 0 ? `After Saving (${fmtNum(totalSaving)}): ${fmtNum(afterSaving)} ${cur}` : 'Total Income − Total Expense';
+        const afterSaving = baseRow.afterSaving;
+        $('kpiNetBalanceSub').textContent = displaySaving > 0 ? `After Saving (${fmtNum(displaySaving)}): ${fmtNum(afterSaving)} ${cur}` : 'Income − Expense';
       }
       if ($('kpiPoolAllocSub')) {
         $('kpiPoolAllocSub').textContent = unalloc >= 0 ? `Unallocated: ${fmtNum(unalloc)} ${cur}` : `Over income by ${fmtNum(Math.abs(unalloc))} ${cur}`;
@@ -5458,7 +5438,7 @@ input[type="date"]::-webkit-date-and-time-value {
 
       if ($('dashPoolCountLabel')) $('dashPoolCountLabel').textContent = `${pools.length} Active Pools`;
 
-      renderPowerBiCharts(pools, cats, { total_income: totalIncome, total_expense: totalExpense, total_saving: totalSaving }, cur);
+      renderPowerBiCharts(pools, cats, { total_income: displayIncome, total_expense: displayExpense, total_saving: displaySaving }, cur);
 
       const poolCardsEl = $('dashboardPoolCards');
       poolCardsEl.innerHTML = pools.length
@@ -5503,11 +5483,11 @@ input[type="date"]::-webkit-date-and-time-value {
         cardEl.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPoolList(); } });
       });
 
-      const maxFlow = Math.max(totalIncome, totalExpense, totalSaving, 1);
+      const maxFlow = Math.max(displayIncome, displayExpense, displaySaving, 1);
       $('cashflowBars').innerHTML = [
-        { label: 'Income', val: totalIncome, cls: 'inc' },
-        { label: 'Expense', val: totalExpense, cls: 'exp' },
-        { label: 'Saving', val: totalSaving, cls: 'sav' }
+        { label: 'Income', val: displayIncome, cls: 'inc' },
+        { label: 'Expense', val: displayExpense, cls: 'exp' },
+        { label: 'Saving', val: displaySaving, cls: 'sav' }
       ].map((item) => `
         <div class="bar-row">
           <div class="bar-meta"><span>${item.label}</span><span>${fmtNum(item.val)} ${cur}</span></div>
@@ -5936,26 +5916,18 @@ input[type="date"]::-webkit-date-and-time-value {
           notes !== String(orig.notes || '').trim();
 
         if (isChanged) {
-          const baseCur = state.settings?.currency || 'MMK';
-          const amountChanged = amountMmk !== Number(orig.amount_mmk || 0);
-          const payload = {
-            tx_date: txDate,
-            member_name: memberName,
-            entry_type: entryType,
-            category,
-            amount_mmk: amountMmk,
-            payment_method: paymentMethod,
-            notes,
-            pool_id: poolVal ? Number(poolVal) : null
-          };
-          if (amountChanged) {
-            payload.native_currency = baseCur;
-            payload.native_amount = amountMmk;
-            payload.exchange_rate = 1;
-          }
           updates.push({
             id: numId,
-            payload
+            payload: {
+              tx_date: txDate,
+              member_name: memberName,
+              entry_type: entryType,
+              category,
+              amount_mmk: amountMmk,
+              payment_method: paymentMethod,
+              notes,
+              pool_id: poolVal ? Number(poolVal) : null
+            }
           });
         }
       }
@@ -6042,10 +6014,8 @@ input[type="date"]::-webkit-date-and-time-value {
                 <td>${r.pool_name ? `<span class="pill Pool">${escapeHtml(r.pool_name)}</span>` : '<span class="muted">General</span>'}</td>
                 <td>${escapeHtml(r.category)}</td>
                 <td>
-                  <strong>${fmtNum(r.amount_mmk)}</strong> ${escapeHtml(cur)}
-                  ${(r.native_currency && String(r.native_currency).toUpperCase() !== cur.toUpperCase() && Number(r.native_amount) > 0)
-                    ? `<div class="muted" style="font-size: 11px; margin-top: 2px;">${fmtNum(r.native_amount)} ${escapeHtml(r.native_currency)} @ ${fmtNum(r.exchange_rate || 1)}</div>`
-                    : ''}
+                  <strong>${fmtNum(r.amount_mmk)}</strong> ${escapeHtml(r.currency || r.native_currency || cur)}
+
                 </td>
                 <td>${escapeHtml(r.payment_method || '-')}</td>
                 <td>${escapeHtml(r.notes || '-')}</td>
@@ -6471,8 +6441,7 @@ input[type="date"]::-webkit-date-and-time-value {
       e.preventDefault(); const btn = $('sendCodeBtn'); btn.disabled = true;
       try {
         const res = await apiFetch('/api/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email: $('forgotEmail').value.trim() }) });
-        const resetCodeVal = res.reset_code || res.dev_reset_code;
-        setStatus('forgotStatus', resetCodeVal ? `${res.message} (Code: ${resetCodeVal})` : res.message, 'ok');
+        setStatus('forgotStatus', res.dev_reset_code ? `${res.message} (Code: ${res.dev_reset_code})` : res.message, 'ok');
         toast('Reset code generated', 'success');
       } catch (err) { setStatus('forgotStatus', err.message, 'err'); toast(err.message, 'error'); }
       finally { btn.disabled = false; }
@@ -6511,22 +6480,18 @@ input[type="date"]::-webkit-date-and-time-value {
         const poolVal = $('txPool').value;
         const txDateVal = $('txDate').value;
         const txMonth = getMonthFromDate(txDateVal);
-        const { baseCur, nativeCur, nativeAmt, exRate, baseAmt } = computeTxCurrencyAmounts();
-        if (!(nativeAmt > 0) || !(baseAmt > 0)) {
-          throw new Error('ပမာဏနှင့် ငွေလဲနှုန်းကို မှန်ကန်စွာ ဖြည့်သွင်းပါ');
-        }
-        if (nativeCur !== baseCur) {
-          saveFxRate(nativeCur, exRate);
+        const { amount, currency } = getTransactionAmount();
+        if (!(amount > 0)) {
+          throw new Error('ပမာဏကို 0 ထက်ကြီးအောင် ဖြည့်သွင်းပါ');
         }
         const payload = {
           tx_date: txDateVal,
           member_name: $('txMember').value,
           entry_type: $('txType').value,
           category: $('txCategory').value,
-          amount_mmk: baseAmt,
-          native_currency: nativeCur,
-          native_amount: nativeAmt,
-          exchange_rate: exRate,
+          amount,
+          amount_mmk: amount,
+          currency,
           payment_method: $('txPayment').value,
           notes: $('txNotes').value.trim(),
           pool_id: poolVal ? Number(poolVal) : null
@@ -6562,14 +6527,16 @@ input[type="date"]::-webkit-date-and-time-value {
       finally { btn.disabled = false; }
     });
 
-    $('txCurrency')?.addEventListener('change', () => {
-      const baseCur = (state.settings?.currency || 'MMK').toUpperCase();
-      const chosen = ($('txCurrency')?.value || baseCur).toUpperCase();
-      const preset = chosen === baseCur ? 1 : (getSavedFxRates()[chosen] || 1);
-      syncTxCurrencyUi(preset);
-    });
-    $('txAmount')?.addEventListener('input', () => syncTxCurrencyUi());
-    $('txExchangeRate')?.addEventListener('input', () => syncTxCurrencyUi());
+    function syncTransactionCurrencyUi() {
+      const cur = String($('txCurrency')?.value || state.settings?.currency || 'MMK').toUpperCase();
+      const amount = Number($('txAmount')?.value || 0);
+      if ($('currencyLabel')) $('currencyLabel').textContent = cur;
+      if ($('txBasePreviewHint')) $('txBasePreviewHint').textContent = amount > 0
+        ? `${fmtNum(amount)} ${cur} (ဒီအတိုင်းသိမ်းမည်)`
+        : `Entered amount ကို ${cur} နဲ့ပဲ သိမ်းမည်`;
+    }
+    $('txCurrency')?.addEventListener('change', syncTransactionCurrencyUi);
+    $('txAmount')?.addEventListener('input', syncTransactionCurrencyUi);
 
     $('txSearch').addEventListener('input', renderTransactions);
     $('txTypeFilter').addEventListener('change', renderTransactions);
@@ -6577,9 +6544,9 @@ input[type="date"]::-webkit-date-and-time-value {
     $('exportCsvBtn').addEventListener('click', () => {
       const rows = getFilteredTransactions();
       if (!rows.length) { toast('No rows to export', 'error'); return; }
-      const cur = state.settings?.currency || 'MMK';
-      const headers = ['Date', 'Member', 'Type', 'BudgetPool', 'Category', 'BaseAmount_MMK', 'NativeCurrency', 'NativeAmount', 'ExchangeRate', 'PaymentMethod', 'Notes'];
-      const csv = [headers.join(','), ...rows.map((r) => [normalizeIsoDate(r.tx_date) || r.tx_date, r.member_name, r.entry_type, r.pool_name || '', r.category, r.amount_mmk, r.native_currency || cur, r.native_amount ?? r.amount_mmk, r.exchange_rate ?? 1, r.payment_method || '', r.notes || ''].map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','))].join('\n');
+      const cur = String(state.settings?.currency || 'MMK').toUpperCase();
+      const headers = ['Date', 'Member', 'Type', 'BudgetPool', 'Category', 'Amount', 'Currency', 'PaymentMethod', 'Notes'];
+      const csv = [headers.join(','), ...rows.map((r) => [normalizeIsoDate(r.tx_date) || r.tx_date, r.member_name, r.entry_type, r.pool_name || '', r.category, r.amount_mmk, r.currency || r.native_currency || cur, r.payment_method || '', r.notes || ''].map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','))].join('\n');
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' }));
       a.download = `sayin-${state.wsId}-${state.month}.csv`;
@@ -6591,7 +6558,7 @@ input[type="date"]::-webkit-date-and-time-value {
       try {
         const res = await apiFetch('/api/workspaces', { method: 'POST', body: JSON.stringify({ workspace_name: $('newWsName').value.trim(), workspace_id: $('newWsId').value.trim() || undefined }) });
         $('newWsName').value = ''; $('newWsId').value = '';
-        state.wsId = res.workspace_id || res.data?.workspace_id; localStorage.setItem(STORAGE_KEYS.wsId, state.wsId);
+        state.wsId = res.data.workspace_id; localStorage.setItem(STORAGE_KEYS.wsId, state.wsId);
         toast('Workspace & default Pools created', 'success'); await loadWorkspacesAndData();
       } catch (err) { toast(err.message, 'error'); }
     });
