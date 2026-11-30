@@ -2403,6 +2403,11 @@ input[type="date"]::-webkit-date-and-time-value {
                   <div><label>Opening Carry Forward (Non-Reserve)</label><div class="val" id="cashPlanOpening">0 MMK</div></div>
                   <div><label>Opening Saving Reserve</label><div class="val" id="cashPlanOpeningReserve">0 MMK</div></div>
                   <div><label>Current Month Surplus</label><div class="val inc" id="cashPlanAvailable">0 MMK</div></div>
+                  <div><label>Unallocated Income</label><div class="val" id="cashPlanUnallocatedIncome">0 MMK</div></div>
+                  <div><label>Unused Pool Balance</label><div class="val" id="cashPlanUnusedPool">0 MMK</div></div>
+                  <div><label>Pool-linked Expense</label><div class="val" id="cashPlanPoolExpense">0 MMK</div></div>
+                  <div><label>Non-Pool Expense</label><div class="val" id="cashPlanNonPoolExpense">0 MMK</div></div>
+                  <div><label>Manual Saving Allocation</label><div class="val" id="cashPlanManualSaving">0 MMK</div></div>
                   <div><label>Closing Saving Reserve Balance</label><div class="val" id="cashPlanReserveBalance">0 MMK</div></div>
                   <div><label>Reserve After Pool Funding</label><div class="val" id="cashPlanReserveAfterFunding">0 MMK</div></div>
                   <div><label>Use from Saving Reserve</label><input type="number" id="cashPlanWithdrawal" min="0" max="0" step="any" value="0" placeholder="0" /></div>
@@ -4073,6 +4078,10 @@ input[type="date"]::-webkit-date-and-time-value {
       const effectiveSaving = Math.max(0, Number(vm.totalSaving || 0) - existingReserveSaving);
       const income = Math.max(0, Number(vm.totalIncome || 0));
       const plannedPools = Math.max(0, Number(vm.totalAllocated || 0));
+      const poolSpent = Array.isArray(vm.pools)
+        ? vm.pools.reduce((sum, pool) => sum + Math.max(0, Number(pool.spent_amount || 0)), 0)
+        : 0;
+      const nonPoolExpense = Math.max(0, Number(vm.totalExpense || 0) - poolSpent);
       const unusedPoolBalance = Array.isArray(vm.pools)
         ? vm.pools.reduce((sum, pool) => sum + Math.max(0, Number(pool.remaining_balance || 0)), 0)
         : 0;
@@ -4080,7 +4089,7 @@ input[type="date"]::-webkit-date-and-time-value {
       // positive balance left inside envelopes. Reserve withdrawals are not
       // added to this figure and therefore cannot be counted twice.
       const unallocatedIncome = Math.max(0, income - plannedPools);
-      const surplus = Math.max(0, unallocatedIncome + unusedPoolBalance - effectiveSaving);
+      const surplus = Math.max(0, unallocatedIncome + unusedPoolBalance - nonPoolExpense - effectiveSaving);
       const withdrawalInput = Math.max(0, Number($('cashPlanWithdrawal')?.value || currentPlan.savingWithdrawal || 0));
       // Current-month Pool gaps may use prior-month actual reserve only.
       const withdrawal = Math.min(withdrawalInput, openingReserve);
@@ -4089,7 +4098,7 @@ input[type="date"]::-webkit-date-and-time-value {
       const available = opening + surplus;
       const savingInput = Math.max(0, Number($('cashPlanSaving')?.value || currentPlan.savingTransfer || 0));
       const saving = Math.min(savingInput, available);
-      return { cur, opening, surplus, reserveBalance, openingReserve, withdrawal, available, saving, carry: Math.max(0, available - saving) };
+      return { cur, opening, surplus, reserveBalance, openingReserve, withdrawal, available, saving, carry: Math.max(0, available - saving), unallocatedIncome, unusedPoolBalance, poolSpent, nonPoolExpense, manualSaving: effectiveSaving };
     }
 
     function renderCashReservePlan() {
@@ -4116,10 +4125,15 @@ input[type="date"]::-webkit-date-and-time-value {
       if ($('cashPlanOpening')) $('cashPlanOpening').textContent = `${fmtNum(nums.opening)} ${cur}`;
       if ($('cashPlanOpeningReserve')) $('cashPlanOpeningReserve').textContent = `${fmtNum(plan.openingReserveBalance || 0)} ${cur}`;
       if ($('cashPlanAvailable')) $('cashPlanAvailable').textContent = `${fmtNum(nums.surplus)} ${cur}`;
+      if ($('cashPlanUnallocatedIncome')) $('cashPlanUnallocatedIncome').textContent = `${fmtNum(nums.unallocatedIncome)} ${cur}`;
+      if ($('cashPlanUnusedPool')) $('cashPlanUnusedPool').textContent = `${fmtNum(nums.unusedPoolBalance)} ${cur}`;
+      if ($('cashPlanPoolExpense')) $('cashPlanPoolExpense').textContent = `${fmtNum(nums.poolSpent)} ${cur}`;
+      if ($('cashPlanNonPoolExpense')) $('cashPlanNonPoolExpense').textContent = `${fmtNum(nums.nonPoolExpense)} ${cur}`;
+      if ($('cashPlanManualSaving')) $('cashPlanManualSaving').textContent = `${fmtNum(nums.manualSaving)} ${cur}`;
       if ($('cashPlanReserveBalance')) $('cashPlanReserveBalance').textContent = `${fmtNum(nums.reserveBalance)} ${cur}`;
       if ($('cashPlanReserveAfterFunding')) $('cashPlanReserveAfterFunding').textContent = `${fmtNum(Math.max(0, nums.openingReserve - nums.withdrawal))} ${cur}`;
       if ($('cashPlanCarry')) $('cashPlanCarry').textContent = `${fmtNum(nums.carry)} ${cur}`;
-      if ($('cashPlanFormula')) $('cashPlanFormula').textContent = `Prior-month Reserve ${fmtNum(nums.openingReserve)} − Pool withdrawal ${fmtNum(nums.withdrawal)} = ${fmtNum(Math.max(0, nums.openingReserve - nums.withdrawal))}; Unallocated Income + unused envelope balance − Move to Reserve = Next Month Surplus ${fmtNum(nums.carry)}`;
+      if ($('cashPlanFormula')) $('cashPlanFormula').textContent = `Unallocated Income ${fmtNum(nums.unallocatedIncome)} + Unused Pool ${fmtNum(nums.unusedPoolBalance)} − Non-Pool Expense ${fmtNum(nums.nonPoolExpense)} − Manual Saving ${fmtNum(nums.manualSaving)} = Current Surplus ${fmtNum(nums.surplus)}; Prior Reserve ${fmtNum(nums.openingReserve)} − Pool withdrawal ${fmtNum(nums.withdrawal)} = ${fmtNum(Math.max(0, nums.openingReserve - nums.withdrawal))}; Next Month Surplus ${fmtNum(nums.carry)}`;
       if ($('cashPlanStatus')) {
         $('cashPlanStatus').textContent = nums.saving > 0 ? `Saving ${fmtNum(nums.saving)} ${cur} + Carry Forward` : 'Carry Forward';
         $('cashPlanStatus').className = `pill ${nums.saving > 0 ? 'Saving' : 'Income'}`;
