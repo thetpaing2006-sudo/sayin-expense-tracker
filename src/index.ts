@@ -912,14 +912,22 @@ app.patch('/api/workspaces/:wsId/pools/:poolId', async (c) => {
 
   if (!(defaultAmount >= 0)) return c.json({ error: 'default_amount must be >= 0' }, 400)
 
-  await c.env.family_expense_portal_db
-    .prepare(
-      `UPDATE budget_pools
-       SET pool_name = ?, default_amount = ?, color_tag = ?, is_active = ?
-       WHERE id = ? AND workspace_id = ?`
-    )
-    .bind(poolName, defaultAmount, colorTag, isActive, poolId, wsId)
-    .run()
+  try {
+    await c.env.family_expense_portal_db
+      .prepare(
+        `UPDATE budget_pools
+         SET pool_name = ?, default_amount = ?, color_tag = ?, is_active = ?
+         WHERE id = ? AND workspace_id = ?`
+      )
+      .bind(poolName, defaultAmount, colorTag, isActive, poolId, wsId)
+      .run()
+  } catch (err: any) {
+    const msg = String(err?.message || '')
+    if (msg.includes('UNIQUE constraint failed')) {
+      return c.json({ error: 'A pool with that name already exists in this workspace.' }, 409)
+    }
+    return c.json({ error: msg || 'Failed to update budget pool' }, 500)
+  }
 
   if (body.month && body.month_allocated_amount !== undefined) {
     const month = String(body.month).trim()
@@ -945,7 +953,12 @@ app.patch('/api/workspaces/:wsId/pools/:poolId', async (c) => {
     }
   }
 
-  return c.json({ success: true })
+  const updated = await c.env.family_expense_portal_db
+    .prepare('SELECT * FROM budget_pools WHERE id = ? AND workspace_id = ?')
+    .bind(poolId, wsId)
+    .first()
+
+  return c.json({ success: true, data: updated })
 })
 
 app.delete('/api/workspaces/:wsId/pools/:poolId/month-budget', async (c) => {
@@ -1118,15 +1131,52 @@ app.patch('/api/workspaces/:wsId/categories/:id', async (c) => {
     body.default_pool_id !== undefined
       ? await resolveValidDefaultPoolId(c.env.family_expense_portal_db, wsId, body.default_pool_id)
       : existing.default_pool_id
+  const syncExistingPool = body.sync_existing_pool !== false
 
-  await c.env.family_expense_portal_db
-    .prepare(
-      `UPDATE categories
-       SET name = ?, entry_type = ?, is_active = ?, default_pool_id = ?
-       WHERE id = ? AND workspace_id = ?`
-    )
-    .bind(name, entryType, isActive, defaultPoolId, id, wsId)
-    .run()
+  try {
+    await c.env.family_expense_portal_db
+      .prepare(
+        `UPDATE categories
+         SET name = ?, entry_type = ?, is_active = ?, default_pool_id = ?
+         WHERE id = ? AND workspace_id = ?`
+      )
+      .bind(name, entryType, isActive, defaultPoolId, id, wsId)
+      .run()
+  } catch (err: any) {
+    const msg = String(err?.message || '')
+    if (msg.includes('UNIQUE constraint failed')) {
+      return c.json({ error: 'A category with that name already exists in this workspace.' }, 409)
+    }
+    return c.json({ error: msg || 'Failed to update category' }, 500)
+  }
+
+  // 1) Sync existing transactions' category name when renamed
+  
+  if (name !== existing.name) {
+    await c.env.family_expense_portal_db
+      .prepare(
+        `UPDATE transactions
+         SET category = ?
+         WHERE workspace_id = ? AND entry_type = ? AND category = ?`
+      )
+      .bind(name, wsId, existing.entry_type, existing.name)
+      .run()
+  }
+
+  // 2) Sync existing transactions' pool_id when default_pool_id changes
+  const oldPoolId = existing.default_pool_id !== null && existing.default_pool_id !== undefined ? Number(existing.default_pool_id) : null
+  const newPoolId = defaultPoolId !== null && defaultPoolId !== undefined ? Number(defaultPoolId) : null
+
+  if (syncExistingPool && oldPoolId !== newPoolId) {
+    await c.env.family_expense_portal_db
+      .prepare(
+        `UPDATE transactions
+         SET pool_id = ?
+         WHERE workspace_id = ? AND entry_type = ? AND category = ?`
+      )
+      .bind(newPoolId, wsId, entryType, name)
+      .run()
+  }
 
   const updated = await c.env.family_expense_portal_db
     .prepare(
