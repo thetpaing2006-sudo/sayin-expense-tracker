@@ -4068,8 +4068,10 @@ input[type="date"]::-webkit-date-and-time-value {
     });
 
     function getTransactionCurrency(tx) {
+      const normalizedCurrency = String(tx?.transaction_currency || '').trim().toUpperCase();
       const storedCurrency = String(tx?.currency || '').trim().toUpperCase();
       const legacyCurrency = String(tx?.native_currency || '').trim().toUpperCase();
+      if (normalizedCurrency) return normalizedCurrency;
       // Older rows received currency='MMK' by schema default even when native_currency was THB/USD/etc.
       if (legacyCurrency && legacyCurrency !== 'MMK' && (!storedCurrency || storedCurrency === 'MMK')) return legacyCurrency;
       return storedCurrency || legacyCurrency || String(state.settings?.currency || 'MMK').trim().toUpperCase() || 'MMK';
