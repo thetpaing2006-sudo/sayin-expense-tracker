@@ -728,7 +728,7 @@ input[type="date"]::-webkit-date-and-time-value {
       align-items: stretch;
     }
     #tab-dashboard .kpi-grid {
-      grid-template-columns: repeat(5, minmax(0, 1fr));
+      grid-template-columns: repeat(3, minmax(0, 1fr));
     }
     #tab-home .kpi-grid {
       grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -4498,6 +4498,7 @@ input[type="date"]::-webkit-date-and-time-value {
     }
 
     let lastDrilldownFilter = null;
+    let dashboardDrilldownHome = null;
     function setDashboardDrillSelection(activeEl, gridEl) {
       const scope = gridEl || activeEl?.closest('.kpi-grid, [id="dashboardPoolCards"]');
       if (!scope) return;
@@ -4512,9 +4513,25 @@ input[type="date"]::-webkit-date-and-time-value {
         el.classList.remove('is-drill-active', 'is-drill-dimmed');
       });
     }
+    function insertPanelAfterCardRow(panel, activeEl, gridEl) {
+      if (!panel || !activeEl || !gridEl) return false;
+      const cards = [...gridEl.querySelectorAll('[data-inline-card]')];
+      const activeIndex = cards.indexOf(activeEl);
+      if (activeIndex < 0) return false;
+      const columnCount = Math.max(1, String(getComputedStyle(gridEl).gridTemplateColumns || '')
+        .split(' ').filter(Boolean).length);
+      const rowEndIndex = Math.min(cards.length - 1, (Math.floor(activeIndex / columnCount) + 1) * columnCount - 1);
+      cards[rowEndIndex].insertAdjacentElement('afterend', panel);
+      return true;
+    }
     function closeDashboardDrilldown() {
       lastDrilldownFilter = null;
-      $('dashDrilldownCard')?.classList.add('hidden');
+      const drillCard = $('dashDrilldownCard');
+      if (drillCard && dashboardDrilldownHome?.parent) {
+        dashboardDrilldownHome.parent.insertBefore(drillCard, dashboardDrilldownHome.nextSibling || null);
+      }
+      drillCard?.classList.add('hidden');
+      dashboardDrilldownHome = null;
       clearDashboardDrillSelection();
     }
 
@@ -4573,6 +4590,14 @@ input[type="date"]::-webkit-date-and-time-value {
         `).join('')
         : '<tr><td colspan="8" class="muted">No matching transactions found for this selection.</td></tr>';
       card.classList.remove('hidden');
+      const savingCard = filter.entryType === 'Saving' ? $('kpiSavingCard') : null;
+      const dashGrid = savingCard?.closest('.kpi-grid');
+      if (savingCard && dashGrid) {
+        if (!dashboardDrilldownHome) {
+          dashboardDrilldownHome = { parent: card.parentNode, nextSibling: card.nextSibling };
+        }
+        if (!insertPanelAfterCardRow(card, savingCard, dashGrid)) dashGrid.appendChild(card);
+      }
       card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
 
@@ -7488,12 +7513,7 @@ input[type="date"]::-webkit-date-and-time-value {
         });
 
         const activeCardEl = gridEl.querySelector('[data-inline-card].is-expanded');
-        const isMobileLayout = window.innerWidth <= 900;
-        if (isMobileLayout && activeCardEl) {
-          activeCardEl.insertAdjacentElement('afterend', panel);
-        } else {
-          gridEl.appendChild(panel);
-        }
+        if (!insertPanelAfterCardRow(panel, activeCardEl, gridEl)) gridEl.appendChild(panel);
       }
 
       function bindInlineGrid(gridEl, gridKey, cardBindings) {
