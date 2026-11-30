@@ -291,6 +291,60 @@ async function getPoolsWithBalances(db: D1Database, wsId: string, userId: number
   })
 }
 
+async function getPoolFundingLimit(db: D1Database, wsId: string, month: string) {
+  const settings = await db
+    .prepare('SELECT currency FROM workspace_settings WHERE workspace_id = ?')
+    .bind(wsId)
+    .first<{ currency: string }>()
+  const currency = String(settings?.currency || 'MMK').toUpperCase()
+  const incomeRow = await db
+    .prepare(
+      `SELECT COALESCE(SUM(t.amount_mmk), 0) AS total_income
+       FROM transactions t
+       WHERE t.workspace_id = ?
+         AND t.tx_month = ?
+         AND t.entry_type = 'Income'
+         AND COALESCE(NULLIF(UPPER(t.native_currency), 'MMK'), NULLIF(UPPER(t.currency), ''), 'MMK') = ?`
+    )
+    .bind(wsId, month, currency)
+    .first<{ total_income: number }>()
+  const plan = await db
+    .prepare('SELECT saving_withdrawal FROM cash_reserve_plans WHERE workspace_id = ? AND tx_month = ?')
+    .bind(wsId, month)
+    .first<{ saving_withdrawal: number }>()
+  const income = Math.max(0, Number(incomeRow?.total_income || 0))
+  const savingWithdrawal = Math.max(0, Number(plan?.saving_withdrawal || 0))
+  return { currency, income, savingWithdrawal, total: income + savingWithdrawal }
+}
+
+async function getEffectiveMonthPoolTotal(db: D1Database, wsId: string, month: string) {
+  const row = await db
+    .prepare(
+      `SELECT COALESCE(SUM(COALESCE(o.allocated_amount, p.default_amount)), 0) AS total_allocated
+       FROM budget_pools p
+       LEFT JOIN budget_pool_overrides o
+         ON o.pool_id = p.id AND o.workspace_id = p.workspace_id AND o.tx_month = ?
+       WHERE p.workspace_id = ? AND p.is_active = 1`
+    )
+    .bind(month, wsId)
+    .first<{ total_allocated: number }>()
+  return Math.max(0, Number(row?.total_allocated || 0))
+}
+
+async function getEffectivePoolMonthAmount(db: D1Database, wsId: string, poolId: number, month: string) {
+  const row = await db
+    .prepare(
+      `SELECT COALESCE(o.allocated_amount, p.default_amount) AS allocated_amount
+       FROM budget_pools p
+       LEFT JOIN budget_pool_overrides o
+         ON o.pool_id = p.id AND o.workspace_id = p.workspace_id AND o.tx_month = ?
+       WHERE p.id = ? AND p.workspace_id = ? AND p.is_active = 1`
+    )
+    .bind(month, poolId, wsId)
+    .first<{ allocated_amount: number }>()
+  return Math.max(0, Number(row?.allocated_amount || 0))
+}
+
 async function isPortalAdmin(db: D1Database, email: string): Promise<boolean> {
   const clean = normalizeEmail(email)
   if (!clean) return false
@@ -931,6 +985,25 @@ app.put('/api/workspaces/:wsId/cash-reserve', async (c) => {
   const savingWithdrawal = Math.max(0, Number(body.saving_withdrawal || 0))
   const carryForward = Math.max(0, Number(body.carry_forward || 0))
   if (!/^\d{4}-\d{2}$/.test(month) || !Number.isFinite(savingTransfer) || !Number.isFinite(savingWithdrawal) || !Number.isFinite(carryForward)) return c.json({ error: 'Valid month and amounts are required' }, 400)
+
+  const previousPlan = await c.env.family_expense_portal_db
+    .prepare('SELECT saving_transfer, saving_withdrawal FROM cash_reserve_plans WHERE workspace_id = ? AND tx_month = ?')
+    .bind(wsId, month)
+    .first<{ saving_transfer: number; saving_withdrawal: number }>()
+  const reserveRow = await c.env.family_expense_portal_db
+    .prepare(`SELECT COALESCE(SUM(saving_transfer - saving_withdrawal), 0) AS reserve_balance
+              FROM cash_reserve_plans WHERE workspace_id = ? AND currency = ?`)
+    .bind(wsId, currency)
+    .first<{ reserve_balance: number }>()
+  const currentBalance = Math.max(0, Number(reserveRow?.reserve_balance || 0))
+  const previousWithdrawal = Math.max(0, Number(previousPlan?.saving_withdrawal || 0))
+  const previousTransfer = Math.max(0, Number(previousPlan?.saving_transfer || 0))
+  const newlyAddedReserve = Math.max(0, savingTransfer - previousTransfer)
+  const maxWithdrawal = currentBalance + previousWithdrawal + newlyAddedReserve
+  if (savingWithdrawal > maxWithdrawal + 0.000001) {
+    return c.json({ error: `Saving Reserve withdrawal cannot exceed available balance (${maxWithdrawal}).`, code: 'SAVING_RESERVE_LIMIT', max_withdrawal: maxWithdrawal }, 400)
+  }
+
   await c.env.family_expense_portal_db.prepare(`
     INSERT INTO cash_reserve_plans (workspace_id, tx_month, currency, saving_transfer, saving_withdrawal, carry_forward, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
@@ -1043,6 +1116,24 @@ app.patch('/api/workspaces/:wsId/pools/:poolId', async (c) => {
 
   if (!(defaultAmount >= 0)) return c.json({ error: 'default_amount must be >= 0' }, 400)
 
+  const requestedMonth = body.month ? String(body.month).trim() : ''
+  const requestedMonthAmount = body.month_allocated_amount !== undefined ? Number(body.month_allocated_amount) : null
+  if (requestedMonth && requestedMonthAmount !== null) {
+    if (!Number.isFinite(requestedMonthAmount) || requestedMonthAmount < 0) return c.json({ error: 'month_allocated_amount must be >= 0' }, 400)
+    const funding = await getPoolFundingLimit(c.env.family_expense_portal_db, wsId, requestedMonth)
+    const currentTotal = await getEffectiveMonthPoolTotal(c.env.family_expense_portal_db, wsId, requestedMonth)
+    const currentPoolAmount = await getEffectivePoolMonthAmount(c.env.family_expense_portal_db, wsId, poolId, requestedMonth)
+    const projectedTotal = currentTotal - currentPoolAmount + requestedMonthAmount
+    if (projectedTotal > funding.total + 0.000001) {
+      return c.json({
+        error: `Pool allocation exceeds available funding (${funding.income} income + ${funding.savingWithdrawal} Saving Reserve withdrawal = ${funding.total} ${funding.currency}).`,
+        code: 'POOL_FUNDING_LIMIT',
+        funding,
+        projected_total: projectedTotal,
+      }, 400)
+    }
+  }
+
   try {
     await c.env.family_expense_portal_db
       .prepare(
@@ -1064,7 +1155,7 @@ app.patch('/api/workspaces/:wsId/pools/:poolId', async (c) => {
     const month = String(body.month).trim()
     const monthAlloc = Number(body.month_allocated_amount)
 
-    if (month && monthAlloc >= 0) {
+    if (month && Number.isFinite(monthAlloc) && monthAlloc >= 0) {
       if (monthAlloc === defaultAmount) {
         await c.env.family_expense_portal_db
           .prepare('DELETE FROM budget_pool_overrides WHERE workspace_id = ? AND pool_id = ? AND tx_month = ?')
@@ -1123,6 +1214,19 @@ app.put('/api/workspaces/:wsId/pools/:poolId/month-budget', async (c) => {
 
   if (!month || !(allocatedAmount >= 0)) {
     return c.json({ error: 'Valid month (YYYY-MM) and allocated_amount (>= 0) are required' }, 400)
+  }
+
+  const funding = await getPoolFundingLimit(c.env.family_expense_portal_db, wsId, month)
+  const currentTotal = await getEffectiveMonthPoolTotal(c.env.family_expense_portal_db, wsId, month)
+  const currentPoolAmount = await getEffectivePoolMonthAmount(c.env.family_expense_portal_db, wsId, poolId, month)
+  const projectedTotal = currentTotal - currentPoolAmount + allocatedAmount
+  if (projectedTotal > funding.total + 0.000001) {
+    return c.json({
+      error: `Pool allocation exceeds available funding (${funding.income} income + ${funding.savingWithdrawal} Saving Reserve withdrawal = ${funding.total} ${funding.currency}).`,
+      code: 'POOL_FUNDING_LIMIT',
+      funding,
+      projected_total: projectedTotal,
+    }, 400)
   }
 
   await c.env.family_expense_portal_db
