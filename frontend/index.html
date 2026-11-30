@@ -2503,6 +2503,7 @@ input[type="date"]::-webkit-date-and-time-value {
                     <col style="width: 230px;" />
                     <col style="width: 120px;" />
                     <col style="width: 165px;" />
+                    <col style="width: 190px;" />
                     <col style="width: 125px;" />
                     <col style="width: 115px;" />
                     <col style="width: 135px;" />
@@ -2514,6 +2515,7 @@ input[type="date"]::-webkit-date-and-time-value {
                       <th>Budget Pool</th>
                       <th>Monthly Default</th>
                       <th>Base Month Budget</th>
+                      <th>Previous Actual / Suggestion</th>
                       <th>Rollover / Borrow</th>
                       <th>Spent</th>
                       <th>Remaining Balance</th>
@@ -4379,6 +4381,10 @@ input[type="date"]::-webkit-date-and-time-value {
                     ${isCustom ? `<button type="button" class="small" onclick="resetPoolMonthBudget(${pid})">Reset</button>` : ''}
                   </div>
                 </td>
+                <td>
+                  <div class="muted" style="font-size:11px;">${escapeHtml(p.previous_month || getPreviousMonthStr(state.month))} spent: ${fmtNum(Number(p.previous_spent_amount || 0))} ${escapeHtml(cur)}</div>
+                  <button type="button" class="small" style="margin-top:4px;" onclick="applyPoolSuggestion(${pid}, ${Number(p.suggested_allocation || 0)})">Use ${fmtNum(Number(p.suggested_allocation || 0))}</button>
+                </td>
                 <td>${deltaText}</td>
                 <td>${fmtNum(p.spent_amount)} ${escapeHtml(cur)}</td>
                 <td><strong class="${remCls}">${fmtNum(p.remaining_balance)} ${escapeHtml(cur)}</strong></td>
@@ -4386,8 +4392,8 @@ input[type="date"]::-webkit-date-and-time-value {
                 <td><button type="button" class="small danger" onclick="disablePoolRow(${pid})">Hide</button></td>
               </tr>
             `;
-          }).join('')
-        : '<tr><td colspan="8" class="muted">No budget pools configured yet.</td></tr>';
+            }).join('')
+        : '<tr><td colspan="9" class="muted">No budget pools configured yet.</td></tr>';
     }
 
     window.syncPoolDefaultInput = function(poolId) {
@@ -4396,6 +4402,15 @@ input[type="date"]::-webkit-date-and-time-value {
       const defEl = $(`poolDefInput_${poolId}`);
       const monthEl = $(`poolMonthInput_${poolId}`);
       if (defEl && monthEl) monthEl.value = defEl.value;
+    };
+
+    window.applyPoolSuggestion = function(poolId, amount) {
+      const input = $(`poolMonthInput_${Number(poolId)}`);
+      if (!input) return;
+      input.value = Math.max(0, Number(amount || 0));
+      markPoolDirty(Number(poolId));
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      toast(`ယခင်လ actual spent ${fmtNum(Number(amount || 0))} ကို suggestion အဖြစ် ထည့်ပြီးပါပြီ။ Save All ကိုနှိပ်ပါ`, 'info');
     };
 
     window.markPoolDirty = function(poolId) {
