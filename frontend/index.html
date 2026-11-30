@@ -2352,7 +2352,7 @@ input[type="date"]::-webkit-date-and-time-value {
                 <div class="grid-4" style="align-items:end;">
                   <div><label>Opening Carry Forward</label><div class="val" id="cashPlanOpening">0 MMK</div></div>
                   <div><label>Available Surplus</label><div class="val inc" id="cashPlanAvailable">0 MMK</div></div>
-                  <div><label>Move to Saving Reserve</label><input type="number" id="cashPlanSaving" min="0" step="any" value="0" placeholder="0" /></div>
+                  <div><label>Move to Saving Reserve</label><input type="number" id="cashPlanSaving" min="0" max="0" step="any" value="0" placeholder="0" /></div>
                   <div><label>Carry Forward to Next Month</label><div class="val" id="cashPlanCarry">0 MMK</div></div>
                 </div>
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px;">
@@ -3984,7 +3984,14 @@ input[type="date"]::-webkit-date-and-time-value {
       state.cashReservePlan = plan;
       const input = $('cashPlanSaving');
       if (input && document.activeElement !== input) input.value = plan.savingTransfer || 0;
-      const nums = getCashPlanNumbers();
+      let nums = getCashPlanNumbers();
+      const savingInput = $('cashPlanSaving');
+      if (savingInput) {
+        savingInput.max = String(nums.available);
+        const safeValue = Math.min(Math.max(0, Number(savingInput.value || 0)), nums.available);
+        if (Number(savingInput.value || 0) !== safeValue) savingInput.value = safeValue;
+        nums = getCashPlanNumbers();
+      }
       if ($('cashPlanMonthLabel')) $('cashPlanMonthLabel').textContent = state.month;
       if ($('cashPlanOpening')) $('cashPlanOpening').textContent = `${fmtNum(nums.opening)} ${cur}`;
       if ($('cashPlanAvailable')) $('cashPlanAvailable').textContent = `${fmtNum(nums.available)} ${cur}`;
@@ -3999,8 +4006,18 @@ input[type="date"]::-webkit-date-and-time-value {
     $('cashPlanSaving')?.addEventListener('input', renderCashReservePlan);
     $('moveAllToSavingBtn')?.addEventListener('click', () => {
       const nums = getCashPlanNumbers();
-      if ($('cashPlanSaving')) $('cashPlanSaving').value = nums.available;
-      renderCashReservePlan();
+      if (!(nums.available > 0)) {
+        toast('Move လုပ်ရန် Available Surplus မရှိသေးပါ', 'info');
+        return;
+      }
+      const input = $('cashPlanSaving');
+      if (input) {
+        // This button only fills the box. The user must still press Save Surplus Plan.
+        input.value = nums.available;
+        input.focus();
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      toast(`Move to Saving Reserve box ထဲ ${fmtNum(nums.available)} ${nums.cur} ထည့်ပြီးပါပြီ။ Save ကိုနှိပ်ပါ`, 'info');
     });
     $('saveCashPlanBtn')?.addEventListener('click', async () => {
       const nums = getCashPlanNumbers();
