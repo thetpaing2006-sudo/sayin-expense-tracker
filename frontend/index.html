@@ -2467,6 +2467,11 @@ input[type="date"]::-webkit-date-and-time-value {
                 </div>
               </form>
 
+              <div id="newPoolFundingPreview" class="preview-box" style="margin-top:-4px; margin-bottom:16px; border-color:rgba(34,211,238,.35);">
+                <strong>New Pool Funding Check</strong>
+                <div id="newPoolFundingPreviewText" class="muted" style="margin-top:4px;">Pool အသစ်၏ amount ထည့်လိုက်ပါက Income balance ကို ဒီနေရာမှာပြပါမယ်။</div>
+              </div>
+
               <div class="preview-box" style="margin-bottom: 16px;">
                 <strong style="display:block; margin-bottom:8px;">Pool-to-Pool Adjustment (လိုငွေ Borrow / Budget Transfer ညှိရန်)</strong>
                 <form id="poolTransferForm" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap:10px; align-items: end;">
@@ -2792,11 +2797,12 @@ input[type="date"]::-webkit-date-and-time-value {
             </div>
 
             <div class="grid-4" style="margin-bottom: 12px;">
-              <div>
-                <label for="txPool">Budget Pool (Expense Source)</label>
-                <select id="txPool"></select>
-                <div class="muted" id="txPoolBalanceHint" style="margin-top: 4px;">Pool Balance: -</div>
-              </div>
+                <div>
+                  <label for="txPool">Budget Pool (Expense Source)</label>
+                  <select id="txPool"></select>
+                  <div class="muted" id="txPoolBalanceHint" style="margin-top: 4px;">Pool Balance: -</div>
+                  <div class="muted" id="txGeneralBalanceHint" style="margin-top: 4px;">General Balance: -</div>
+                </div>
               <div>
                 <label for="txCurrency">Currency</label>
                 <select id="txCurrency">
@@ -3770,11 +3776,44 @@ input[type="date"]::-webkit-date-and-time-value {
       const poolId = Number($('txPool')?.value || 0);
       const cur = state.settings?.currency || 'MMK';
       const hintEl = $('txPoolBalanceHint');
-      if (!hintEl) return;
-      if (!poolId) { hintEl.textContent = 'Select a pool to check remaining balance before spending.'; return; }
-      const pool = getNormalizedPoolsForMonth().find((p) => Number(p.id) === poolId);
-      if (!pool) { hintEl.textContent = 'Pool Balance: -'; return; }
-      hintEl.innerHTML = `Available: <strong>${fmtNum(pool.remaining_balance)} ${escapeHtml(cur)}</strong> <span class="muted">(${fmtNum(pool.spent_amount)} / ${fmtNum(pool.available_budget)} ${escapeHtml(cur)})</span>`;
+      const generalHintEl = $('txGeneralBalanceHint');
+      if (hintEl) {
+        if (!poolId) hintEl.textContent = 'Select a pool to check remaining balance before spending.';
+        else {
+          const pool = getNormalizedPoolsForMonth().find((p) => Number(p.id) === poolId);
+          hintEl.innerHTML = pool
+            ? `Available: <strong>${fmtNum(pool.remaining_balance)} ${escapeHtml(cur)}</strong> <span class="muted">(${fmtNum(pool.spent_amount)} / ${fmtNum(pool.available_budget)} ${escapeHtml(cur)})</span>`
+            : 'Pool Balance: -';
+        }
+      }
+      if (!generalHintEl) return;
+      const vm = typeof buildMonthlyViewModel === 'function' ? buildMonthlyViewModel() : { totalIncome: 0, totalExpense: 0, totalSaving: 0 };
+      const editingId = Number($('editingTxId')?.value || 0);
+      const editing = (state.transactions || []).find((tx) => Number(tx.id) === editingId);
+      const amount = Math.max(0, Number($('txAmount')?.value || 0));
+      let income = Math.max(0, Number(vm.totalIncome || 0));
+      let expense = Math.max(0, Number(vm.totalExpense || 0));
+      let saving = Math.max(0, Number(vm.totalSaving || 0));
+      if (editing) {
+        const oldAmount = Math.max(0, Number(editing.amount_mmk || 0));
+        if (editing.entry_type === 'Income') income -= oldAmount;
+        else if (editing.entry_type === 'Expense') expense -= oldAmount;
+        else if (editing.entry_type === 'Saving' && editing.category !== 'Saving Reserve') saving -= oldAmount;
+      }
+      const typeVal = String($('txType')?.value || 'Expense');
+      const category = String($('txCategory')?.value || '').toLowerCase();
+      const available = Math.max(0, income - expense - saving);
+      const projected = typeVal === 'Income' ? available + amount : available - amount;
+      const isCarry = category.includes('carry') || category.includes('forward') || category.includes('rollover');
+      if (isCarry) {
+        generalHintEl.innerHTML = `Available to carry forward: <strong>${fmtNum(Math.max(0, projected))} ${escapeHtml(cur)}</strong> <span class="muted">(before: ${fmtNum(available)} ${escapeHtml(cur)})</span>`;
+      } else if (typeVal === 'Saving') {
+        generalHintEl.innerHTML = `After this Saving: <strong>${fmtNum(Math.max(0, projected))} ${escapeHtml(cur)}</strong> <span class="muted">(before: ${fmtNum(available)} ${escapeHtml(cur)})</span>`;
+      } else if (!poolId) {
+        generalHintEl.innerHTML = `General balance after this transaction: <strong>${fmtNum(Math.max(0, projected))} ${escapeHtml(cur)}</strong>`;
+      } else {
+        generalHintEl.textContent = 'General balance is shown for non-Pool transactions.';
+      }
     }
 
     function applyDefaultPoolForSelectedCategory() {
@@ -4293,6 +4332,40 @@ input[type="date"]::-webkit-date-and-time-value {
       return { income, carryForward, savingWithdrawal, total: income + carryForward + savingWithdrawal };
     }
 
+    function updateNewPoolFundingPreview() {
+      const box = $('newPoolFundingPreview');
+      const text = $('newPoolFundingPreviewText');
+      if (!box || !text) return;
+      const cur = state.settings?.currency || 'MMK';
+      const funding = getPoolFundingSnapshot();
+      const existingBudget = (typeof getNormalizedPoolsForMonth === 'function' ? getNormalizedPoolsForMonth() : [])
+        .reduce((sum, pool) => sum + Math.max(0, Number(pool.available_budget || 0)), 0);
+      const newAmount = Math.max(0, Number($('newPoolDefaultAmt')?.value || 0));
+      const projectedBudget = existingBudget + newAmount;
+      const incomeBalance = funding.income - projectedBudget;
+      const carryGap = Math.max(0, projectedBudget - funding.income);
+      const totalFundingGap = Math.max(0, projectedBudget - funding.total);
+      const carryText = funding.carryForward > 0
+        ? `Previous Month Carry Forward <strong>${fmtNum(funding.carryForward)} ${escapeHtml(cur)}</strong> ပါဝင်ပြီးနောက် လက်ကျန် funding `
+        : 'Previous Month Carry Forward မရှိသေးပါ။ ';
+
+      if (newAmount <= 0) {
+        box.style.borderColor = 'rgba(34,211,238,.35)';
+        text.innerHTML = `လက်ရှိ Pool allocation <strong>${fmtNum(existingBudget)} ${escapeHtml(cur)}</strong> · ဒီလ Income <strong>${fmtNum(funding.income)} ${escapeHtml(cur)}</strong> · Income balance <strong>${fmtNum(funding.income - existingBudget)} ${escapeHtml(cur)}</strong>`;
+        return;
+      }
+      if (incomeBalance >= -0.000001) {
+        box.style.borderColor = 'rgba(16,185,129,.45)';
+        text.innerHTML = `Projected Pool allocation <strong>${fmtNum(projectedBudget)} ${escapeHtml(cur)}</strong> · Income balance <strong>${fmtNum(Math.max(0, incomeBalance))} ${escapeHtml(cur)}</strong> ကျန်ပါမယ်။ ${carryText}လုံလောက်ပါတယ်။`;
+      } else if (totalFundingGap <= 0.000001) {
+        box.style.borderColor = 'rgba(168,85,247,.55)';
+        text.innerHTML = `Income ထက် <strong>${fmtNum(carryGap)} ${escapeHtml(cur)}</strong> ကျော်နေပါတယ်။ ${carryText}Pool အသစ်ထည့်ပြီးနောက် funding ပြည့်မီနေပါပြီ။ နောက်လအတွက် Carry Forward ကို အနည်းဆုံး <strong>${fmtNum(carryGap)} ${escapeHtml(cur)}</strong> ထားရန် စဉ်းစားပါ။`;
+      } else {
+        box.style.borderColor = 'rgba(244,63,94,.55)';
+        text.innerHTML = `Income ထက် <strong>${fmtNum(carryGap)} ${escapeHtml(cur)}</strong> ကျော်နေပါတယ်။ Carry from previous month ကို အနည်းဆုံး <strong>${fmtNum(carryGap)} ${escapeHtml(cur)}</strong> တိုးထားရန်လိုပါတယ်။ လက်ရှိ Carry + Income + Saving funding ပြီးနောက်လည်း <strong>${fmtNum(totalFundingGap)} ${escapeHtml(cur)}</strong> မလောက်သေးပါ။`;
+      }
+    }
+
     function renderPoolBalanceHistory(cur, currentTotalRemaining) {
       const rows = Array.isArray(state.poolBalanceHistory) ? state.poolBalanceHistory : [];
       const manualSavingTotal = (state.transactions || []).reduce((sum, tx) => {
@@ -4329,6 +4402,7 @@ input[type="date"]::-webkit-date-and-time-value {
       const totalBudget = pools.reduce((acc, p) => acc + Number(p.available_budget || 0), 0);
       const totalSpent = pools.reduce((acc, p) => acc + Number(p.spent_amount || 0), 0);
       const totalRemaining = pools.reduce((acc, p) => acc + Number(p.remaining_balance || 0), 0);
+      updateNewPoolFundingPreview();
 
       if ($('poolMgrTotalBudget')) $('poolMgrTotalBudget').textContent = `${fmtNum(totalBudget)} ${cur}`;
       if ($('poolMgrTotalBudgetSub')) $('poolMgrTotalBudgetSub').textContent = `${pools.length} active pools (${state.month})`;
@@ -7143,6 +7217,7 @@ input[type="date"]::-webkit-date-and-time-value {
         toast('Budget pool saved', 'success'); await loadWorkspaceDetails();
       } catch (err) { toast(err.message, 'error'); }
     });
+    $('newPoolDefaultAmt')?.addEventListener('input', updateNewPoolFundingPreview);
 
     $('txForm').addEventListener('submit', async (e) => {
       e.preventDefault(); const btn = $('txSubmitBtn'); btn.disabled = true;
@@ -7206,8 +7281,8 @@ input[type="date"]::-webkit-date-and-time-value {
         ? `${fmtNum(amount)} ${cur} (ဒီအတိုင်းသိမ်းမည်)`
         : `Entered amount ကို ${cur} နဲ့ပဲ သိမ်းမည်`;
     }
-    $('txCurrency')?.addEventListener('change', syncTransactionCurrencyUi);
-    $('txAmount')?.addEventListener('input', syncTransactionCurrencyUi);
+    $('txCurrency')?.addEventListener('change', () => { syncTransactionCurrencyUi(); updatePoolBalanceHint(); });
+    $('txAmount')?.addEventListener('input', () => { syncTransactionCurrencyUi(); updatePoolBalanceHint(); });
 
     $('txSearch').addEventListener('input', renderTransactions);
     $('txTypeFilter').addEventListener('change', renderTransactions);
