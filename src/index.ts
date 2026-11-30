@@ -1230,7 +1230,7 @@ app.get('/api/workspaces/:wsId/pools', async (c) => {
   })
 })
 
-app.get('/api/workspaces/:wsId/pool-balance-history', async (c) => {
+app.get('/api/workspaces/:wsId/reserve-history', async (c) => {
   const user = c.get('user')
   const wsId = String(c.req.param('wsId') || '').trim()
   if (!wsId || !(await hasWorkspaceAccess(c.env.family_expense_portal_db, wsId, user))) return c.json({ error: 'Forbidden' }, 403)
@@ -1239,38 +1239,28 @@ app.get('/api/workspaces/:wsId/pool-balance-history', async (c) => {
   const settings = await c.env.family_expense_portal_db.prepare('SELECT currency FROM workspace_settings WHERE workspace_id = ?').bind(wsId).first<{ currency: string }>()
   const currency = String(settings?.currency || 'MMK').toUpperCase()
   const { results } = await c.env.family_expense_portal_db.prepare(`
-    SELECT tx_month AS month,
-           currency,
-           pool_balance AS closing_pool_balance,
-           approved_reserve_withdrawal AS funding_from_saving_reserve,
-           next_month_surplus AS carry_forward_to_next_month,
-           closed_at
-    FROM month_closings
+    SELECT tx_month AS month, currency, saving_transfer, saving_withdrawal, carry_forward
+    FROM cash_reserve_plans
     WHERE workspace_id = ? AND currency = ?
-    ORDER BY tx_month DESC
+    ORDER BY tx_month ASC
   `).bind(wsId, currency).all<any>()
-  const rows = (results || []).map((row: any) => ({
-    month: String(row.month),
-    currency,
-    closingPoolBalance: Number(row.closing_pool_balance || 0),
-    fundingFromSavingReserve: Number(row.funding_from_saving_reserve || 0),
-    carryForwardToNextMonth: Number(row.carry_forward_to_next_month || 0),
-    closedAt: row.closed_at || null
-  }))
+  let runningBalance = 0
+  const rows = (results || []).map((row: any) => {
+    const deposit = Math.max(0, Number(row.saving_transfer || 0))
+    const withdrawal = Math.max(0, Number(row.saving_withdrawal || 0))
+    runningBalance = Math.max(0, runningBalance + deposit - withdrawal)
+    return {
+      month: String(row.month), currency,
+      savingTransfer: deposit,
+      fundingFromSavingReserve: withdrawal,
+      closingReserveBalance: runningBalance,
+      carryForwardToNextMonth: Math.max(0, Number(row.carry_forward || 0))
+    }
+  }).reverse()
   if (/^\d{4}-\d{2}$/.test(selectedMonth) && !rows.some((row) => row.month === selectedMonth)) {
-    const pools = await getPoolsWithBalances(c.env.family_expense_portal_db, wsId, user.id, selectedMonth)
-    const funding = await getPoolFundingLimit(c.env.family_expense_portal_db, wsId, selectedMonth)
-    const currentPlan = await c.env.family_expense_portal_db.prepare('SELECT carry_forward FROM cash_reserve_plans WHERE workspace_id = ? AND tx_month = ?').bind(wsId, selectedMonth).first<{ carry_forward: number }>()
-    rows.unshift({
-      month: selectedMonth,
-      currency,
-      closingPoolBalance: pools.reduce((sum: number, pool: any) => sum + Number(pool.remaining_balance || 0), 0),
-      fundingFromSavingReserve: Number(funding.savingWithdrawal || 0),
-      carryForwardToNextMonth: Number(currentPlan?.carry_forward || 0),
-      closedAt: null
-    })
+    rows.unshift({ month: selectedMonth, currency, savingTransfer: 0, fundingFromSavingReserve: 0, closingReserveBalance: rows[0]?.closingReserveBalance || 0, carryForwardToNextMonth: 0 })
   }
-  return c.json({ workspace_id: wsId, currency, summary: { months: rows.length, cumulativeClosingPoolBalance: rows.reduce((sum, row) => sum + row.closingPoolBalance, 0) }, data: rows })
+  return c.json({ workspace_id: wsId, currency, summary: { months: rows.length, totalReserveSaving: rows[0]?.closingReserveBalance || 0 }, data: rows })
 })
 
 app.post('/api/workspaces/:wsId/pools', async (c) => {
