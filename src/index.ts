@@ -218,6 +218,7 @@ async function getPoolsWithBalances(db: D1Database, wsId: string, userId: number
          ON o.pool_id = p.id AND o.workspace_id = p.workspace_id AND o.tx_month = ?
        LEFT JOIN transactions t
          ON t.pool_id = p.id AND t.workspace_id = p.workspace_id AND t.tx_month = ?
+         AND COALESCE(NULLIF(UPPER(t.currency), ''), 'MMK') = COALESCE(NULLIF(UPPER((SELECT ws.currency FROM workspace_settings ws WHERE ws.workspace_id = p.workspace_id)), ''), 'MMK')
        WHERE p.workspace_id = ? AND p.is_active = 1
        GROUP BY p.id
        ORDER BY p.id ASC`
@@ -1411,11 +1412,13 @@ app.get('/api/workspaces/:wsId/summary', async (c) => {
   const totalsRow = await c.env.family_expense_portal_db
     .prepare(
       `SELECT
-         COALESCE(SUM(CASE WHEN entry_type = 'Income' THEN amount_mmk ELSE 0 END), 0) AS total_income,
-         COALESCE(SUM(CASE WHEN entry_type = 'Expense' THEN amount_mmk ELSE 0 END), 0) AS total_expense,
-         COALESCE(SUM(CASE WHEN entry_type = 'Saving' THEN amount_mmk ELSE 0 END), 0) AS total_saving
-       FROM transactions
-       WHERE workspace_id = ? AND tx_month = ?`
+         COALESCE(SUM(CASE WHEN t.entry_type = 'Income' THEN t.amount_mmk ELSE 0 END), 0) AS total_income,
+         COALESCE(SUM(CASE WHEN t.entry_type = 'Expense' THEN t.amount_mmk ELSE 0 END), 0) AS total_expense,
+         COALESCE(SUM(CASE WHEN t.entry_type = 'Saving' THEN t.amount_mmk ELSE 0 END), 0) AS total_saving
+       FROM transactions t
+       LEFT JOIN workspace_settings ws ON ws.workspace_id = t.workspace_id
+       WHERE t.workspace_id = ? AND t.tx_month = ?
+         AND COALESCE(NULLIF(UPPER(t.currency), ''), 'MMK') = COALESCE(NULLIF(UPPER(ws.currency), ''), 'MMK')`
     )
     .bind(wsId, month)
     .first<{ total_income: number; total_expense: number; total_saving: number }>()
