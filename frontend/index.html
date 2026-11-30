@@ -4067,10 +4067,21 @@ input[type="date"]::-webkit-date-and-time-value {
       toast(`Rolled over ${fmtNum(totalSurplus)} to ${nextMonth}`, 'success');
     });
 
+    function getTransactionCurrency(tx) {
+      return String(tx?.currency || tx?.native_currency || state.settings?.currency || 'MMK').trim().toUpperCase() || 'MMK';
+    }
+
+    function isWorkspaceCurrencyTransaction(tx) {
+      const workspaceCurrency = String(state.settings?.currency || 'MMK').trim().toUpperCase() || 'MMK';
+      return getTransactionCurrency(tx) === workspaceCurrency;
+    }
+
     function aggregateMonthlyTransactions(txList, basePools, targetMonth, strictZeroWhenEmpty = false) {
       let totalIncome = 0, totalExpense = 0, totalSaving = 0;
       const spentByPoolId = new Map(), spentByPoolName = new Map(), topupByPoolId = new Map(), catMap = new Map();
       for (const tx of (txList || [])) {
+        // Pools and the primary KPI grid use the workspace currency only.
+        if (!isWorkspaceCurrencyTransaction(tx)) continue;
         const amt = Number(tx.amount_mmk || 0);
         const type = tx.entry_type;
         if (type === 'Income') totalIncome += amt;
@@ -4151,6 +4162,7 @@ input[type="date"]::-webkit-date-and-time-value {
         const catMap = new Map();
 
         for (const tx of yTx) {
+          if (!isWorkspaceCurrencyTransaction(tx)) continue;
           const amt = Number(tx.amount_mmk || 0);
           const type = tx.entry_type;
           if (type === 'Income') totalIncome += amt;
@@ -5329,7 +5341,7 @@ input[type="date"]::-webkit-date-and-time-value {
     function buildCurrencySummaryList(txList) {
       const map = new Map();
       for (const tx of (Array.isArray(txList) ? txList : [])) {
-        const currency = String(tx.currency || tx.native_currency || state.settings?.currency || 'MMK').trim().toUpperCase() || 'MMK';
+        const currency = getTransactionCurrency(tx);
         const amount = Number(tx.amount_mmk || 0);
         if (!Number.isFinite(amount) || amount <= 0) continue;
         if (!map.has(currency)) map.set(currency, { currency, income: 0, expense: 0, saving: 0, count: 0 });
