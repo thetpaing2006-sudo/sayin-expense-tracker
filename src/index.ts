@@ -1322,6 +1322,34 @@ app.patch('/api/workspaces/:wsId/categories/:id', async (c) => {
   return c.json({ success: true, data: updated })
 })
 
+app.delete('/api/workspaces/:wsId/categories/:id', async (c) => {
+  const user = c.get('user')
+  const wsId = c.req.param('wsId')
+  const id = Number(c.req.param('id'))
+  if (!(await hasWorkspaceAccess(c.env.family_expense_portal_db, wsId, user))) return c.json({ error: 'Forbidden' }, 403)
+  if (!id) return c.json({ error: 'Invalid category id' }, 400)
+
+  await ensureBudgetPoolSchema(c.env.family_expense_portal_db)
+  const existing = await c.env.family_expense_portal_db
+    .prepare('SELECT id, name, entry_type, is_active FROM categories WHERE id = ? AND workspace_id = ?')
+    .bind(id, wsId)
+    .first<{ id: number; name: string; entry_type: string; is_active: number }>()
+  if (!existing) return c.json({ error: 'Category not found' }, 404)
+
+  // Delete only the category definition. Transactions store the category name
+  // as text, so historical transaction rows remain intact.
+  await c.env.family_expense_portal_db
+    .prepare('DELETE FROM categories WHERE id = ? AND workspace_id = ?')
+    .bind(id, wsId)
+    .run()
+
+  return c.json({
+    success: true,
+    deleted_id: id,
+    data: { ...existing, deleted: true },
+  })
+})
+
 app.get('/api/workspaces/:wsId/transactions', async (c) => {
   const user = c.get('user')
   const wsId = c.req.param('wsId')
