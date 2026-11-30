@@ -1793,7 +1793,7 @@ app.patch('/api/workspaces/:wsId/transactions/:id', async (c) => {
     const existing = await c.env.family_expense_portal_db
       .prepare('SELECT * FROM transactions WHERE id = ? AND workspace_id = ?')
       .bind(id, wsId)
-      .first<{ tx_date: string; member_name: string; entry_type: string; category: string; amount_mmk: number; currency?: string; payment_method: string; notes: string | null; pool_id: number | null }>()
+      .first<{ tx_date: string; tx_month: string; member_name: string; entry_type: string; category: string; amount_mmk: number; currency?: string; payment_method: string; notes: string | null; pool_id: number | null }>()
     if (!existing) return c.json({ error: 'Transaction not found' }, 404)
 
     const body = await c.req.json().catch(() => ({}))
@@ -1821,6 +1821,27 @@ app.patch('/api/workspaces/:wsId/transactions/:id', async (c) => {
       )
       .bind(txDate, memberName, entryType, category, amountMmk, currency, paymentMethod, notes, poolId, id, wsId)
       .run()
+
+    const wasAutoReserve = existing.entry_type === 'Saving'
+      && existing.category === 'Saving Reserve'
+      && existing.notes === '[Sayin Cash Reserve] Surplus moved to Saving Reserve'
+    const remainsAutoReserve = entryType === 'Saving'
+      && category === 'Saving Reserve'
+      && notes === '[Sayin Cash Reserve] Surplus moved to Saving Reserve'
+    if (wasAutoReserve) {
+      await ensureBudgetPoolSchema(c.env.family_expense_portal_db)
+      if (remainsAutoReserve) {
+        await c.env.family_expense_portal_db.prepare(`
+          UPDATE cash_reserve_plans SET saving_transfer = ?, currency = ?, updated_at = datetime('now')
+          WHERE workspace_id = ? AND tx_month = ?
+        `).bind(Math.max(0, amountMmk), currency, wsId, existing.tx_month).run()
+      } else {
+        await c.env.family_expense_portal_db.prepare(`
+          UPDATE cash_reserve_plans SET saving_transfer = 0, updated_at = datetime('now')
+          WHERE workspace_id = ? AND tx_month = ?
+        `).bind(wsId, existing.tx_month).run()
+      }
+    }
 
     const updated = await c.env.family_expense_portal_db
       .prepare('SELECT * FROM transactions WHERE id = ? AND workspace_id = ?')
