@@ -1603,6 +1603,20 @@ input[type="date"]::-webkit-date-and-time-value {
       border-color: var(--aqua) !important;
       box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.28), 0 12px 28px rgba(2, 8, 20, 0.48) !important;
     }
+    [data-inline-card] {
+      scroll-margin-top: 14px;
+    }
+    @media (max-width: 900px) {
+      [data-inline-card] {
+        scroll-margin-top: 12px;
+      }
+      .inline-card-panel {
+        margin-top: 0;
+        margin-bottom: 4px;
+        border-top-left-radius: 10px;
+        border-top-right-radius: 10px;
+      }
+    }
     .inline-card-panel {
       grid-column: 1 / -1;
       min-width: 0;
@@ -7080,7 +7094,13 @@ input[type="date"]::-webkit-date-and-time-value {
           renderTransactions();
         });
 
-        gridEl.appendChild(panel);
+        const activeCardEl = gridEl.querySelector('[data-inline-card].is-expanded');
+        const isMobileLayout = window.innerWidth <= 900;
+        if (isMobileLayout && activeCardEl) {
+          activeCardEl.insertAdjacentElement('afterend', panel);
+        } else {
+          gridEl.appendChild(panel);
+        }
       }
 
       function bindInlineGrid(gridEl, gridKey, cardBindings) {
@@ -7098,6 +7118,14 @@ input[type="date"]::-webkit-date-and-time-value {
               if (next) expandedMap.set(gridKey, next);
               else expandedMap.delete(gridKey);
               renderInlinePanelForGrid(gridEl, gridKey);
+              if (next && window.innerWidth <= 900) {
+                requestAnimationFrame(() => {
+                  const targetCard = gridEl.querySelector('[data-inline-card].is-expanded') || el;
+                  if (targetCard && typeof targetCard.scrollIntoView === 'function') {
+                    targetCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }
+                });
+              }
             };
             el.addEventListener('click', toggle, true);
             el.addEventListener('keydown', (e) => {
@@ -7165,6 +7193,15 @@ input[type="date"]::-webkit-date-and-time-value {
           };
           wrapped.__inlineWrapped = true;
           window[fnName] = wrapped;
+        }
+      });
+
+      let _lastInlineMobile = window.innerWidth <= 900;
+      window.addEventListener('resize', () => {
+        const nowMobile = window.innerWidth <= 900;
+        if (nowMobile !== _lastInlineMobile) {
+          _lastInlineMobile = nowMobile;
+          bindAllCardGrids();
         }
       });
 
