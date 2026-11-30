@@ -2376,6 +2376,9 @@ input[type="date"]::-webkit-date-and-time-value {
               <div id="poolFundingAlert" class="preview-box hidden" style="margin-bottom: 16px; border-color: rgba(245,158,11,.48);">
                 <strong>Pool Funding Check</strong>
                 <div id="poolFundingAlertText" class="muted" style="margin-top:4px;"></div>
+                <label id="poolSavingAllowLabel" class="hidden" style="display:flex;align-items:center;gap:8px;margin-top:10px;color:var(--text);">
+                  <input type="checkbox" id="allowPoolSavingWithdrawal" /> Saving Reserve ကနေ လိုအပ်တဲ့ amount ကို auto-withdraw လုပ်ခွင့်ပြုမယ်
+                </label>
               </div>
 
               <div class="preview-box" style="margin-bottom: 16px; border-color: rgba(16,185,129,.35);">
@@ -4138,17 +4141,22 @@ input[type="date"]::-webkit-date-and-time-value {
       const additionalSavingNeeded = Math.max(0, configuredBudget - funding.income - funding.savingWithdrawal);
       const fundingAlert = $('poolFundingAlert');
       const fundingAlertText = $('poolFundingAlertText');
+      const savingAllowLabel = $('poolSavingAllowLabel');
       if (fundingAlert && fundingAlertText) {
         if (additionalSavingNeeded > 0.000001) {
           fundingAlert.classList.remove('hidden');
           fundingAlert.style.borderColor = 'rgba(244,63,94,.55)';
+          savingAllowLabel?.classList.remove('hidden');
           fundingAlertText.innerHTML = `ဒီလ Income <strong>${fmtNum(funding.income)} ${escapeHtml(cur)}</strong> ထက် Pool allocation က <strong>${fmtNum(Math.max(0, configuredBudget - funding.income))} ${escapeHtml(cur)}</strong> ပိုနေပါတယ်။ လက်ရှိ Saving Reserve withdrawal <strong>${fmtNum(funding.savingWithdrawal)} ${escapeHtml(cur)}</strong> အပြင် <strong>${fmtNum(additionalSavingNeeded)} ${escapeHtml(cur)}</strong> ထပ်ထုတ်သုံးရန်လိုပါတယ်။`;
         } else if (configuredBudget > funding.income + 0.000001) {
           fundingAlert.classList.remove('hidden');
           fundingAlert.style.borderColor = 'rgba(168,85,247,.55)';
+          savingAllowLabel?.classList.add('hidden');
           fundingAlertText.innerHTML = `Pool allocation က Income ထက် <strong>${fmtNum(configuredBudget - funding.income)} ${escapeHtml(cur)}</strong> ပိုနေသော်လည်း Saving Reserve မှ <strong>${fmtNum(funding.savingWithdrawal)} ${escapeHtml(cur)}</strong> ထုတ်သုံးရန် သတ်မှတ်ထားသောကြောင့် funding ပြည့်မီနေပါတယ်။`;
         } else {
           fundingAlert.classList.add('hidden');
+          savingAllowLabel?.classList.add('hidden');
+          if ($('allowPoolSavingWithdrawal')) $('allowPoolSavingWithdrawal').checked = false;
           fundingAlertText.textContent = '';
         }
       }
@@ -4230,6 +4238,16 @@ input[type="date"]::-webkit-date-and-time-value {
     window.markPoolDirty = function(poolId) {
       dirtyPoolIds.add(Number(poolId));
       document.querySelector(`tr[data-pool-id="${poolId}"]`)?.classList.add('is-dirty-pool');
+      const funding = getPoolFundingSnapshot();
+      const draftTotal = [...document.querySelectorAll('[id^="poolMonthInput_"]')]
+        .reduce((sum, input) => sum + Math.max(0, Number(input.value || 0)), 0);
+      const gap = Math.max(0, draftTotal - funding.income - funding.savingWithdrawal);
+      if (gap > 0.000001) {
+        $('poolFundingAlert')?.classList.remove('hidden');
+        if ($('poolFundingAlert')) $('poolFundingAlert').style.borderColor = 'rgba(244,63,94,.55)';
+        if ($('poolFundingAlertText')) $('poolFundingAlertText').innerHTML = `Pool allocation က Income + လက်ရှိ Saving withdrawal ထက် <strong>${fmtNum(gap)} ${escapeHtml(state.settings?.currency || 'MMK')}</strong> ပိုနေပါတယ်။ Save All Pools လုပ်ရန် Allow လိုအပ်ပါတယ်။`;
+        $('poolSavingAllowLabel')?.classList.remove('hidden');
+      }
       syncPoolBulkButtons();
     };
 
@@ -4256,6 +4274,10 @@ input[type="date"]::-webkit-date-and-time-value {
       const currentPlan = getCashReservePlan(state.wsId, state.month);
       const requiredWithdrawal = Math.max(0, draftTotal - funding.income);
       const additionalWithdrawal = Math.max(0, requiredWithdrawal - Number(currentPlan.savingWithdrawal || 0));
+      if (additionalWithdrawal > 0.000001 && !$('allowPoolSavingWithdrawal')?.checked) {
+        toast('Income ထက်ပိုသော Pool budget ကို Save မလုပ်နိုင်ပါ။ Saving Reserve auto-withdraw အတွက် Allow ကို အရင်ရွေးပါ', 'error');
+        return;
+      }
       if (additionalWithdrawal > Number(currentPlan.reserveBalance || 0) + 0.000001) {
         toast(`Pool allocation gap ${fmtNum(requiredWithdrawal)} ${state.settings?.currency || 'MMK'} အတွက် Saving Reserve တွင် လက်ကျန် ${fmtNum(currentPlan.reserveBalance || 0)} သာရှိပါသည်`, 'error');
         return;
