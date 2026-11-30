@@ -5,6 +5,7 @@ type Bindings = {
   family_expense_portal_db: D1Database
   family_expense_receipts: R2Bucket
   APPS_SCRIPT_MAIL_URL?: string
+  MAIL_RELAY_SECRET?: string
   RESEND_API_KEY?: string
   RESEND_FROM_EMAIL?: string
 }
@@ -145,6 +146,19 @@ async function ensureBudgetPoolSchema(db: D1Database) {
   } catch {
     // Column already exists
   }
+
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS pool_ledger (
+         workspace_id TEXT NOT NULL,
+         tx_month TEXT NOT NULL,
+         rollovers_json TEXT NOT NULL DEFAULT '{}',
+         adjustments_json TEXT NOT NULL DEFAULT '[]',
+         updated_at TEXT DEFAULT (datetime('now')),
+         PRIMARY KEY (workspace_id, tx_month)
+       )`
+    )
+    .run()
 
   poolSchemaReady = true
 }
@@ -492,7 +506,7 @@ app.post('/api/auth/forgot-password', async (c) => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        secret: 'SAYIN_MAIL_RELAY_2026_SECRET',
+        secret: c.env.MAIL_RELAY_SECRET || 'SAYIN_MAIL_RELAY_2026_SECRET',
         to: email,
         code: resetCode,
         subject: 'Sayin Password Reset Code',
@@ -742,7 +756,7 @@ app.post('/api/workspaces/:wsId/invites', async (c) => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        secret: 'SAYIN_MAIL_RELAY_2026_SECRET',
+        secret: c.env.MAIL_RELAY_SECRET || 'SAYIN_MAIL_RELAY_2026_SECRET',
         to: email,
         subject,
         html: htmlBody,
@@ -828,8 +842,8 @@ app.get('/api/workspaces/:wsId/pool-ledger', async (c) => {
   const wsId = String(c.req.param('wsId') || '').trim()
   const month = String(c.req.query('month') || '').trim()
 
-  if (!wsId) {
-    return c.json({ error: 'Workspace ID is required' }, 400)
+  if (!wsId || !month) {
+    return c.json({ error: 'Workspace ID and month are required' }, 400)
   }
 
   if (!(await hasWorkspaceAccess(c.env.family_expense_portal_db, wsId, user))) {
@@ -837,13 +851,59 @@ app.get('/api/workspaces/:wsId/pool-ledger', async (c) => {
   }
 
   await ensureBudgetPoolSchema(c.env.family_expense_portal_db)
+  const row = await c.env.family_expense_portal_db
+    .prepare('SELECT rollovers_json, adjustments_json FROM pool_ledger WHERE workspace_id = ? AND tx_month = ?')
+    .bind(wsId, month)
+    .first<{ rollovers_json: string; adjustments_json: string }>()
 
   return c.json({
     data: {
       workspace_id: wsId,
       month,
-      rollovers: {},
-      adjustments: [],
+      rollovers: row?.rollovers_json ? JSON.parse(row.rollovers_json) : {},
+      adjustments: row?.adjustments_json ? JSON.parse(row.adjustments_json) : [],
+    },
+  })
+})
+
+app.put('/api/workspaces/:wsId/pool-ledger', async (c) => {
+  const user = c.get('user')
+  const wsId = String(c.req.param('wsId') || '').trim()
+  const month = String(c.req.query('month') || '').trim()
+
+  if (!wsId || !month) {
+    return c.json({ error: 'Workspace ID and month are required' }, 400)
+  }
+
+  if (!(await hasWorkspaceAccess(c.env.family_expense_portal_db, wsId, user))) {
+    return c.json({ error: 'Forbidden' }, 403)
+  }
+
+  await ensureBudgetPoolSchema(c.env.family_expense_portal_db)
+  const body = await c.req.json().catch(() => ({}))
+  const rollovers = body.rollovers && typeof body.rollovers === 'object' ? body.rollovers : {}
+  const adjustments = Array.isArray(body.adjustments) ? body.adjustments : []
+
+  await c.env.family_expense_portal_db
+    .prepare(
+      `INSERT INTO pool_ledger (workspace_id, tx_month, rollovers_json, adjustments_json, updated_at)
+       VALUES (?, ?, ?, ?, datetime('now'))
+       ON CONFLICT(workspace_id, tx_month)
+       DO UPDATE SET
+         rollovers_json = excluded.rollovers_json,
+         adjustments_json = excluded.adjustments_json,
+         updated_at = datetime('now')`
+    )
+    .bind(wsId, month, JSON.stringify(rollovers), JSON.stringify(adjustments))
+    .run()
+
+  return c.json({
+    success: true,
+    data: {
+      workspace_id: wsId,
+      month,
+      rollovers,
+      adjustments,
     },
   })
 })
@@ -1207,6 +1267,29 @@ app.patch('/api/workspaces/:wsId/categories/:id', async (c) => {
     .bind(id, wsId)
     .first()
   return c.json({ success: true, data: updated })
+})
+
+app.delete('/api/workspaces/:wsId/categories/:id', async (c) => {
+  const user = c.get('user')
+  const wsId = c.req.param('wsId')
+  const id = Number(c.req.param('id'))
+  if (!(await hasWorkspaceAccess(c.env.family_expense_portal_db, wsId, user))) {
+    return c.json({ error: 'Forbidden' }, 403)
+  }
+  if (!id) return c.json({ error: 'Invalid category id' }, 400)
+
+  const existing = await c.env.family_expense_portal_db
+    .prepare('SELECT id FROM categories WHERE id = ? AND workspace_id = ?')
+    .bind(id, wsId)
+    .first()
+  if (!existing) return c.json({ error: 'Category not found' }, 404)
+
+  await c.env.family_expense_portal_db
+    .prepare('UPDATE categories SET is_active = 0 WHERE id = ? AND workspace_id = ?')
+    .bind(id, wsId)
+    .run()
+
+  return c.json({ success: true, deleted_id: id })
 })
 
 app.get('/api/workspaces/:wsId/transactions', async (c) => {
