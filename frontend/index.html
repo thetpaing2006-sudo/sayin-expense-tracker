@@ -7645,9 +7645,19 @@ input[type="date"]::-webkit-date-and-time-value {
 
       document.addEventListener('click', (e) => {
         const drillCard = $('dashDrilldownCard');
-        if (!drillCard || drillCard.classList.contains('hidden')) return;
         const target = e.target instanceof Element ? e.target : null;
-        if (target?.closest('#dashDrilldownCard, #tab-dashboard .kpi-grid')) return;
+        if (target?.closest('[data-inline-card], .inline-card-panel, #dashDrilldownCard')) return;
+
+        const hasInlinePanel = document.querySelector('.inline-card-panel') || [...expandedMap.values()].some(Boolean);
+        const hasDashboardDrilldown = drillCard && !drillCard.classList.contains('hidden');
+        if (!hasInlinePanel && !hasDashboardDrilldown) return;
+
+        expandedMap.clear();
+        document.querySelectorAll('.inline-card-panel').forEach((panel) => panel.remove());
+        document.querySelectorAll('[data-inline-card].is-expanded').forEach((cardEl) => {
+          cardEl.classList.remove('is-expanded');
+          cardEl.setAttribute('aria-expanded', 'false');
+        });
         closeDashboardDrilldown();
       });
 
