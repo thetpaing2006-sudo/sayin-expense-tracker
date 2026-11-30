@@ -2381,21 +2381,21 @@ input[type="date"]::-webkit-date-and-time-value {
                   <div class="val" id="poolMgrReserveFunding">0</div>
                   <div class="sub">Only after explicit Allow</div>
                 </div>
-                <div class="kpi inc-border" id="poolMgrAccumulatedCard" role="button" tabindex="0" aria-expanded="false" title="Click to view monthly Pool Balance history">
-                  <div class="label">Accumulated Total Pool Balance</div>
+                <div class="kpi inc-border" id="poolMgrAccumulatedCard" role="button" tabindex="0" aria-expanded="false" title="Click to view Total Reserve Saving history">
+                  <div class="label">Total Reserve Saving</div>
                   <div class="val inc" id="poolMgrAccumulatedBalance">0</div>
-                  <div class="sub" id="poolMgrAccumulatedSub">Click to view monthly closing history</div>
+                  <div class="sub" id="poolMgrAccumulatedSub">Cumulative reserve balance · Click for details</div>
                 </div>
               </div>
 
               <div id="poolBalanceHistoryPanel" class="preview-box hidden" style="margin-bottom:16px;">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
-                  <strong>Monthly Pool Balance & Funding History</strong>
-                  <span class="muted">Closing Pool Balance သည် သုံးစွဲနိုင်သော cash မဟုတ်ဘဲ လစဉ် envelope မှတ်တမ်းဖြစ်သည်</span>
+                  <strong>Monthly Saving Reserve History</strong>
+                  <span class="muted">လတိုင်းစုထားသည့် Reserve − Pool အတွက်ထုတ်သုံးသည့် amount = စုစုပေါင်း Reserve လက်ကျန်</span>
                 </div>
                 <div class="table-wrap">
                   <table>
-                    <thead><tr><th>Month</th><th>Closing Pool Balance</th><th>Funding from Saving Reserve</th><th>Carry Forward to Next Month</th><th>Closed At</th></tr></thead>
+                    <thead><tr><th>Month</th><th>Moved to Saving Reserve</th><th>Funding from Saving Reserve</th><th>Closing Reserve Balance</th><th>Carry Forward</th></tr></thead>
                     <tbody id="poolBalanceHistoryBody"><tr><td colspan="5" class="muted">No closed month history yet.</td></tr></tbody>
                   </table>
                 </div>
@@ -3660,7 +3660,7 @@ input[type="date"]::-webkit-date-and-time-value {
           apiFetch(`/api/workspaces/${ws}/summary?month=${m}${bust}`),
           apiFetch(`/api/workspaces/${ws}/members${bust ? '?' + bust.slice(1) : ''}`),
           apiFetch(`/api/workspaces/${ws}/pools?month=${m}${bust}`),
-          apiFetch(`/api/workspaces/${ws}/pool-balance-history?month=${m}${bust}`).catch(() => ({ data: [] })),
+          apiFetch(`/api/workspaces/${ws}/reserve-history?month=${m}${bust}`).catch(() => ({ data: [] })),
           ...prevFiveMonths.map((pm) =>
             apiFetch(`/api/workspaces/${ws}/summary?month=${encodeURIComponent(pm)}${bust}`).catch(() => ({
               month: pm, summary: { total_income: 0, total_expense: 0, total_saving: 0 }
@@ -4253,20 +4253,18 @@ input[type="date"]::-webkit-date-and-time-value {
 
     function renderPoolBalanceHistory(cur, currentTotalRemaining) {
       const rows = Array.isArray(state.poolBalanceHistory) ? state.poolBalanceHistory : [];
-      const accumulated = rows.length
-        ? rows.reduce((sum, row) => sum + Number(row.closingPoolBalance || 0), 0)
-        : Number(currentTotalRemaining || 0);
+      const accumulated = rows.length ? Number(rows[0].closingReserveBalance || 0) : 0;
       if ($('poolMgrAccumulatedBalance')) $('poolMgrAccumulatedBalance').textContent = `${fmtNum(accumulated)} ${cur}`;
-      if ($('poolMgrAccumulatedSub')) $('poolMgrAccumulatedSub').textContent = rows.length ? `${rows.length} closed month${rows.length === 1 ? '' : 's'} · Click for details` : 'No closed month yet · current month shown';
+      if ($('poolMgrAccumulatedSub')) $('poolMgrAccumulatedSub').textContent = rows.length ? `${rows.length} month${rows.length === 1 ? '' : 's'} accumulated · Click for details` : 'No reserve movement yet';
       const body = $('poolBalanceHistoryBody');
       if (body) {
         body.innerHTML = rows.length ? rows.map((row) => `
           <tr>
             <td><strong>${escapeHtml(row.month)}</strong></td>
-            <td class="inc">${fmtNum(row.closingPoolBalance)} ${escapeHtml(cur)}</td>
+            <td class="inc">${fmtNum(row.savingTransfer)} ${escapeHtml(cur)}</td>
             <td class="${Number(row.fundingFromSavingReserve || 0) > 0 ? 'exp' : ''}">${fmtNum(row.fundingFromSavingReserve)} ${escapeHtml(cur)}</td>
+            <td class="inc"><strong>${fmtNum(row.closingReserveBalance)} ${escapeHtml(cur)}</strong></td>
             <td>${fmtNum(row.carryForwardToNextMonth)} ${escapeHtml(cur)}</td>
-            <td class="muted">${escapeHtml(row.closedAt || '-')}</td>
           </tr>
         `).join('') : '<tr><td colspan="5" class="muted">No closed month history yet.</td></tr>';
       }
