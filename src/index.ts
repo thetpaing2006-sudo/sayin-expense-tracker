@@ -970,8 +970,8 @@ app.get('/api/workspaces/:wsId/cash-reserve', async (c) => {
     .bind(wsId, month).first()
   const reserveRow = await c.env.family_expense_portal_db
     .prepare(`SELECT COALESCE(SUM(saving_transfer - saving_withdrawal), 0) AS reserve_balance
-              FROM cash_reserve_plans WHERE workspace_id = ? AND currency = COALESCE((SELECT currency FROM workspace_settings WHERE workspace_id = ?), 'MMK')`)
-    .bind(wsId, wsId).first<{ reserve_balance: number }>()
+              FROM cash_reserve_plans WHERE workspace_id = ? AND tx_month <= ? AND currency = COALESCE((SELECT currency FROM workspace_settings WHERE workspace_id = ?), 'MMK')`)
+    .bind(wsId, month, wsId).first<{ reserve_balance: number }>()
   const openingReserveRow = await c.env.family_expense_portal_db
     .prepare(`SELECT COALESCE(SUM(saving_transfer - saving_withdrawal), 0) AS opening_reserve_balance
               FROM cash_reserve_plans WHERE workspace_id = ? AND tx_month < ? AND currency = COALESCE((SELECT currency FROM workspace_settings WHERE workspace_id = ?), 'MMK')`)
@@ -996,16 +996,16 @@ app.put('/api/workspaces/:wsId/cash-reserve', async (c) => {
     .prepare('SELECT saving_transfer, saving_withdrawal FROM cash_reserve_plans WHERE workspace_id = ? AND tx_month = ?')
     .bind(wsId, month)
     .first<{ saving_transfer: number; saving_withdrawal: number }>()
-  const reserveRow = await c.env.family_expense_portal_db
-    .prepare(`SELECT COALESCE(SUM(saving_transfer - saving_withdrawal), 0) AS reserve_balance
-              FROM cash_reserve_plans WHERE workspace_id = ? AND currency = ?`)
-    .bind(wsId, currency)
-    .first<{ reserve_balance: number }>()
-  const currentBalance = Math.max(0, Number(reserveRow?.reserve_balance || 0))
+  const openingReserveRow = await c.env.family_expense_portal_db
+    .prepare(`SELECT COALESCE(SUM(saving_transfer - saving_withdrawal), 0) AS opening_reserve_balance
+              FROM cash_reserve_plans WHERE workspace_id = ? AND tx_month < ? AND currency = ?`)
+    .bind(wsId, month, currency)
+    .first<{ opening_reserve_balance: number }>()
+  const openingReserveBalance = Math.max(0, Number(openingReserveRow?.opening_reserve_balance || 0))
   const previousWithdrawal = Math.max(0, Number(previousPlan?.saving_withdrawal || 0))
-  const previousTransfer = Math.max(0, Number(previousPlan?.saving_transfer || 0))
-  const newlyAddedReserve = Math.max(0, savingTransfer - previousTransfer)
-  const maxWithdrawal = currentBalance + previousWithdrawal + newlyAddedReserve
+  // A Pool gap may use prior-month actual reserve only. The current month's
+  // planned Saving deposit must never fund its own Pool allocation.
+  const maxWithdrawal = openingReserveBalance + previousWithdrawal
   if (savingWithdrawal > maxWithdrawal + 0.000001) {
     return c.json({ error: `Saving Reserve withdrawal cannot exceed available balance (${maxWithdrawal}).`, code: 'SAVING_RESERVE_LIMIT', max_withdrawal: maxWithdrawal }, 400)
   }
@@ -1040,8 +1040,8 @@ app.put('/api/workspaces/:wsId/cash-reserve', async (c) => {
 
   const updatedReserveRow = await c.env.family_expense_portal_db
     .prepare(`SELECT COALESCE(SUM(saving_transfer - saving_withdrawal), 0) AS reserve_balance
-              FROM cash_reserve_plans WHERE workspace_id = ? AND currency = ?`)
-    .bind(wsId, currency)
+              FROM cash_reserve_plans WHERE workspace_id = ? AND tx_month <= ? AND currency = ?`)
+    .bind(wsId, month, currency)
     .first<{ reserve_balance: number }>()
   const updatedOpeningReserveRow = await c.env.family_expense_portal_db
     .prepare(`SELECT COALESCE(SUM(saving_transfer - saving_withdrawal), 0) AS opening_reserve_balance
