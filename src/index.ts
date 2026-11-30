@@ -131,6 +131,26 @@ async function ensureBudgetPoolSchema(db: D1Database) {
     )
     .run()
 
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS month_closings (
+         id INTEGER PRIMARY KEY AUTOINCREMENT,
+         workspace_id TEXT NOT NULL,
+         tx_month TEXT NOT NULL,
+         currency TEXT NOT NULL DEFAULT 'MMK',
+         total_income REAL NOT NULL DEFAULT 0,
+         approved_reserve_withdrawal REAL NOT NULL DEFAULT 0,
+         total_pool_allocation REAL NOT NULL DEFAULT 0,
+         total_pool_spent REAL NOT NULL DEFAULT 0,
+         pool_balance REAL NOT NULL DEFAULT 0,
+         next_month_surplus REAL NOT NULL DEFAULT 0,
+         closed_by INTEGER,
+         closed_at TEXT DEFAULT (datetime('now')),
+         UNIQUE(workspace_id, tx_month)
+       )`
+    )
+    .run()
+
   try {
     await db.prepare("ALTER TABLE cash_reserve_plans ADD COLUMN saving_withdrawal REAL NOT NULL DEFAULT 0").run()
   } catch {
@@ -345,6 +365,40 @@ async function getEffectivePoolMonthAmount(db: D1Database, wsId: string, poolId:
     .bind(month, poolId, wsId)
     .first<{ allocated_amount: number }>()
   return Math.max(0, Number(row?.allocated_amount || 0))
+}
+
+async function getMonthCloseSnapshot(db: D1Database, wsId: string, month: string) {
+  const currencyRow = await db.prepare('SELECT currency FROM workspace_settings WHERE workspace_id = ?').bind(wsId).first<{ currency: string }>()
+  const currency = String(currencyRow?.currency || 'MMK').toUpperCase()
+  const funding = await getPoolFundingLimit(db, wsId, month)
+  const pools = await getPoolsWithBalances(db, wsId, month)
+  const reservePlan = await db.prepare('SELECT saving_transfer FROM cash_reserve_plans WHERE workspace_id = ? AND tx_month = ?').bind(wsId, month).first<{ saving_transfer: number }>()
+  const manualSavingRow = await db.prepare(`SELECT COALESCE(SUM(amount_mmk), 0) AS manual_saving
+                                             FROM transactions
+                                             WHERE workspace_id = ? AND tx_month = ? AND entry_type = 'Saving'
+                                               AND category <> 'Saving Reserve'
+                                               AND COALESCE(NULLIF(UPPER(native_currency), 'MMK'), NULLIF(UPPER(currency), ''), 'MMK') = ?`)
+    .bind(wsId, month, currency).first<{ manual_saving: number }>()
+  const totalPoolAllocation = pools.reduce((sum: number, pool: any) => sum + Math.max(0, Number(pool.available_budget || pool.allocated_amount || 0)), 0)
+  const totalPoolSpent = pools.reduce((sum: number, pool: any) => sum + Math.max(0, Number(pool.spent_amount || 0)), 0)
+  const poolBalance = pools.reduce((sum: number, pool: any) => sum + Math.max(0, Number(pool.remaining_balance || 0)), 0)
+  const unallocatedFunding = Math.max(0, funding.total - totalPoolAllocation)
+  const reserveDeposit = Math.max(0, Number(reservePlan?.saving_transfer || 0))
+  const manualSaving = Math.max(0, Number(manualSavingRow?.manual_saving || 0))
+  const savingAllocations = reserveDeposit + manualSaving
+  return {
+    currency,
+    totalIncome: funding.income,
+    approvedReserveWithdrawal: funding.savingWithdrawal,
+    totalPoolAllocation,
+    totalPoolSpent,
+    poolBalance,
+    unallocatedFunding,
+    reserveDeposit,
+    manualSaving,
+    nextMonthSurplus: Math.max(0, unallocatedFunding + poolBalance - savingAllocations),
+    pools: pools.map((pool: any) => ({ id: Number(pool.id), pool_name: pool.pool_name, allocated: Number(pool.available_budget || pool.allocated_amount || 0), spent: Number(pool.spent_amount || 0), remaining: Math.max(0, Number(pool.remaining_balance || 0)) }))
+  }
 }
 
 async function isPortalAdmin(db: D1Database, email: string): Promise<boolean> {
@@ -1049,6 +1103,66 @@ app.put('/api/workspaces/:wsId/cash-reserve', async (c) => {
     .bind(wsId, month, currency)
     .first<{ opening_reserve_balance: number }>()
   return c.json({ success: true, data: { workspace_id: wsId, tx_month: month, currency, saving_transfer: savingTransfer, saving_withdrawal: savingWithdrawal, carry_forward: carryForward, reserve_balance: Math.max(0, Number(updatedReserveRow?.reserve_balance || 0)), opening_reserve_balance: Math.max(0, Number(updatedOpeningReserveRow?.opening_reserve_balance || 0)), saving_transaction_id: reserveTx?.id || null } })
+})
+
+app.get('/api/workspaces/:wsId/month-close', async (c) => {
+  const user = c.get('user')
+  const wsId = String(c.req.param('wsId') || '').trim()
+  const month = String(c.req.query('month') || '').trim()
+  if (!wsId || !/^\d{4}-\d{2}$/.test(month)) return c.json({ error: 'Valid workspace and month are required' }, 400)
+  if (!(await hasWorkspaceAccess(c.env.family_expense_portal_db, wsId, user))) return c.json({ error: 'Forbidden' }, 403)
+  await ensureBudgetPoolSchema(c.env.family_expense_portal_db)
+  const snapshot = await getMonthCloseSnapshot(c.env.family_expense_portal_db, wsId, month)
+  const closing = await c.env.family_expense_portal_db
+    .prepare('SELECT * FROM month_closings WHERE workspace_id = ? AND tx_month = ?')
+    .bind(wsId, month).first()
+  return c.json({ data: { month, closed: Boolean(closing), closing: closing || null, snapshot } })
+})
+
+app.post('/api/workspaces/:wsId/month-close', async (c) => {
+  const user = c.get('user')
+  const wsId = String(c.req.param('wsId') || '').trim()
+  if (!wsId || !(await hasWorkspaceAccess(c.env.family_expense_portal_db, wsId, user))) return c.json({ error: 'Forbidden' }, 403)
+  await ensureBudgetPoolSchema(c.env.family_expense_portal_db)
+  const body = await c.req.json().catch(() => ({}))
+  const month = String(body.month || '').trim()
+  if (!/^\d{4}-\d{2}$/.test(month)) return c.json({ error: 'Valid month is required' }, 400)
+  const db = c.env.family_expense_portal_db
+  const existing = await db.prepare('SELECT * FROM month_closings WHERE workspace_id = ? AND tx_month = ?').bind(wsId, month).first()
+  if (existing) {
+    const snapshot = await getMonthCloseSnapshot(db, wsId, month)
+    return c.json({ success: true, already_closed: true, data: { month, snapshot, closing: existing } })
+  }
+  const snapshot = await getMonthCloseSnapshot(db, wsId, month)
+  const nextDate = new Date(`${month}-01T00:00:00Z`)
+  nextDate.setUTCMonth(nextDate.getUTCMonth() + 1)
+  const nextMonth = nextDate.toISOString().slice(0, 7)
+  await db.prepare(`INSERT INTO month_closings (workspace_id, tx_month, currency, total_income, approved_reserve_withdrawal, total_pool_allocation, total_pool_spent, pool_balance, next_month_surplus, closed_by)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .bind(wsId, month, snapshot.currency, snapshot.totalIncome, snapshot.approvedReserveWithdrawal, snapshot.totalPoolAllocation, snapshot.totalPoolSpent, snapshot.poolBalance, snapshot.nextMonthSurplus, user.id).run()
+  await db.prepare(`INSERT INTO cash_reserve_plans (workspace_id, tx_month, currency, saving_transfer, saving_withdrawal, carry_forward, updated_at)
+                    VALUES (?, ?, ?, 0, 0, ?, datetime('now'))
+                    ON CONFLICT(workspace_id, tx_month) DO UPDATE SET carry_forward = excluded.carry_forward, updated_at = datetime('now')`)
+    .bind(wsId, nextMonth, snapshot.currency, snapshot.nextMonthSurplus).run()
+  return c.json({ success: true, already_closed: false, data: { month, next_month: nextMonth, snapshot } })
+})
+
+app.delete('/api/workspaces/:wsId/month-close', async (c) => {
+  const user = c.get('user')
+  const wsId = String(c.req.param('wsId') || '').trim()
+  const month = String(c.req.query('month') || '').trim()
+  if (!wsId || !/^\d{4}-\d{2}$/.test(month)) return c.json({ error: 'Valid workspace and month are required' }, 400)
+  if (!(await hasWorkspaceAccess(c.env.family_expense_portal_db, wsId, user))) return c.json({ error: 'Forbidden' }, 403)
+  await ensureBudgetPoolSchema(c.env.family_expense_portal_db)
+  const db = c.env.family_expense_portal_db
+  const closing = await db.prepare('SELECT next_month_surplus FROM month_closings WHERE workspace_id = ? AND tx_month = ?').bind(wsId, month).first<{ next_month_surplus: number }>()
+  if (!closing) return c.json({ success: true, reopened: false })
+  const nextDate = new Date(`${month}-01T00:00:00Z`)
+  nextDate.setUTCMonth(nextDate.getUTCMonth() + 1)
+  const nextMonth = nextDate.toISOString().slice(0, 7)
+  await db.prepare('DELETE FROM month_closings WHERE workspace_id = ? AND tx_month = ?').bind(wsId, month).run()
+  await db.prepare('UPDATE cash_reserve_plans SET carry_forward = 0, updated_at = datetime(\'now\') WHERE workspace_id = ? AND tx_month = ? AND carry_forward = ?').bind(wsId, nextMonth, Number(closing.next_month_surplus || 0)).run()
+  return c.json({ success: true, reopened: true, month, next_month: nextMonth })
 })
 
 app.get('/api/workspaces/:wsId/pools', async (c) => {
