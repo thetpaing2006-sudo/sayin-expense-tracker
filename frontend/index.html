@@ -1605,6 +1605,10 @@ input[type="date"]::-webkit-date-and-time-value {
     }
     .inline-card-panel {
       grid-column: 1 / -1;
+      min-width: 0;
+      max-width: 100%;
+      width: 100%;
+      overflow-x: clip;
       background: linear-gradient(165deg, rgba(13, 25, 48, 0.96) 0%, rgba(7, 15, 30, 0.98) 100%);
       border: 1px solid rgba(34, 211, 238, 0.58);
       border-radius: 14px;
@@ -1655,14 +1659,21 @@ input[type="date"]::-webkit-date-and-time-value {
       border-left: 3px solid var(--aqua);
       padding-left: 12px;
       border-radius: 6px;
+      width: 100%;
+      max-width: 100%;
+      min-width: 0;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
     }
     .cat-nested-table {
       width: 100%;
+      min-width: 560px;
       font-size: 12px;
     }
     .cat-nested-table th,
     .cat-nested-table td {
       padding: 6px 8px !important;
+      white-space: nowrap;
     }
     .cat-caret {
       display: inline-block;
@@ -7027,7 +7038,7 @@ input[type="date"]::-webkit-date-and-time-value {
               <button type="button" class="small danger" data-inline-close>Hide ✕</button>
             </div>
           </div>
-          <div class="table-wrap">${tableHtml}</div>
+          <div>${tableHtml}</div>
         `;
 
         // Toggle individual category / pool row inside table
