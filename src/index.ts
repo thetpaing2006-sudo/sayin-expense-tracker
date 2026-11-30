@@ -139,7 +139,22 @@ async function ensureBudgetPoolSchema(db: D1Database) {
   } catch {
     // Column already exists
   }
-  // Existing rows predate the per-transaction currency column. They used the workspace currency.
+  // Recover older rows first: the old native_currency column contains the real currency.
+  // This must run before the workspace-currency fallback because the new currency column defaults to MMK.
+  try {
+    await db.prepare(`
+      UPDATE transactions
+      SET currency = UPPER(native_currency)
+      WHERE native_currency IS NOT NULL
+        AND TRIM(native_currency) <> ''
+        AND UPPER(native_currency) <> 'MMK'
+        AND (currency IS NULL OR UPPER(currency) = 'MMK')
+    `).run()
+  } catch {
+    // Keep legacy rows readable if this compatibility update is unavailable.
+  }
+
+  // Remaining old rows used the workspace currency.
   try {
     await db.prepare(`
       UPDATE transactions
@@ -218,7 +233,7 @@ async function getPoolsWithBalances(db: D1Database, wsId: string, userId: number
          ON o.pool_id = p.id AND o.workspace_id = p.workspace_id AND o.tx_month = ?
        LEFT JOIN transactions t
          ON t.pool_id = p.id AND t.workspace_id = p.workspace_id AND t.tx_month = ?
-         AND COALESCE(NULLIF(UPPER(t.currency), ''), 'MMK') = COALESCE(NULLIF(UPPER((SELECT ws.currency FROM workspace_settings ws WHERE ws.workspace_id = p.workspace_id)), ''), 'MMK')
+         AND COALESCE(NULLIF(UPPER(t.native_currency), 'MMK'), NULLIF(UPPER(t.currency), ''), 'MMK') = COALESCE(NULLIF(UPPER((SELECT ws.currency FROM workspace_settings ws WHERE ws.workspace_id = p.workspace_id)), ''), 'MMK')
        WHERE p.workspace_id = ? AND p.is_active = 1
        GROUP BY p.id
        ORDER BY p.id ASC`
@@ -1418,17 +1433,19 @@ app.get('/api/workspaces/:wsId/summary', async (c) => {
        FROM transactions t
        LEFT JOIN workspace_settings ws ON ws.workspace_id = t.workspace_id
        WHERE t.workspace_id = ? AND t.tx_month = ?
-         AND COALESCE(NULLIF(UPPER(t.currency), ''), 'MMK') = COALESCE(NULLIF(UPPER(ws.currency), ''), 'MMK')`
+         AND COALESCE(NULLIF(UPPER(t.native_currency), 'MMK'), NULLIF(UPPER(t.currency), ''), 'MMK') = COALESCE(NULLIF(UPPER(ws.currency), ''), 'MMK')`
     )
     .bind(wsId, month)
     .first<{ total_income: number; total_expense: number; total_saving: number }>()
 
   const { results: categories } = await c.env.family_expense_portal_db
     .prepare(
-      `SELECT category, entry_type, currency, COUNT(*) AS tx_count, SUM(amount_mmk) AS total_mmk
+      `SELECT category, entry_type,
+              COALESCE(NULLIF(UPPER(native_currency), 'MMK'), NULLIF(UPPER(currency), ''), 'MMK') AS currency,
+              COUNT(*) AS tx_count, SUM(amount_mmk) AS total_mmk
        FROM transactions
        WHERE workspace_id = ? AND tx_month = ?
-       GROUP BY currency, category, entry_type
+       GROUP BY COALESCE(NULLIF(UPPER(native_currency), 'MMK'), NULLIF(UPPER(currency), ''), 'MMK'), category, entry_type
        ORDER BY total_mmk DESC`
     )
     .bind(wsId, month)
@@ -1436,11 +1453,11 @@ app.get('/api/workspaces/:wsId/summary', async (c) => {
 
   const { results: currencyRows } = await c.env.family_expense_portal_db
     .prepare(
-      `SELECT COALESCE(NULLIF(currency, ''), 'MMK') AS currency,
+      `SELECT COALESCE(NULLIF(UPPER(native_currency), 'MMK'), NULLIF(UPPER(currency), ''), 'MMK') AS currency,
               entry_type, COUNT(*) AS tx_count, SUM(amount_mmk) AS total_amount
        FROM transactions
        WHERE workspace_id = ? AND tx_month = ?
-       GROUP BY COALESCE(NULLIF(currency, ''), 'MMK'), entry_type
+       GROUP BY COALESCE(NULLIF(UPPER(native_currency), 'MMK'), NULLIF(UPPER(currency), ''), 'MMK'), entry_type
        ORDER BY currency ASC, entry_type ASC`
     )
     .bind(wsId, month)
