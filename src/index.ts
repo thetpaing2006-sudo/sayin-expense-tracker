@@ -33,6 +33,8 @@ const DEFAULT_CATEGORIES: Array<{ name: string; entry_type: string }> = [
   { name: 'Emergency Saving', entry_type: 'Saving' },
   { name: 'Investment', entry_type: 'Saving' },
   { name: 'Saving Withdrawal', entry_type: 'Saving' },
+  { name: 'Carry to Next Month', entry_type: 'Expense' },
+  { name: 'Carry from Previous Month', entry_type: 'Income' },
 ]
 
 const DEFAULT_POOLS: Array<{ pool_name: string; default_amount: number; color_tag: string }> = [
@@ -1497,6 +1499,14 @@ app.get('/api/workspaces/:wsId/categories', async (c) => {
     INSERT OR IGNORE INTO categories (workspace_id, user_id, name, entry_type, is_active)
     VALUES (?, ?, 'Saving Withdrawal', 'Saving', 1)
   `).bind(wsId, user.id).run()
+  await c.env.family_expense_portal_db.prepare(`
+    INSERT OR IGNORE INTO categories (workspace_id, user_id, name, entry_type, is_active)
+    VALUES (?, ?, 'Carry to Next Month', 'Expense', 1)
+  `).bind(wsId, user.id).run()
+  await c.env.family_expense_portal_db.prepare(`
+    INSERT OR IGNORE INTO categories (workspace_id, user_id, name, entry_type, is_active)
+    VALUES (?, ?, 'Carry from Previous Month', 'Income', 1)
+  `).bind(wsId, user.id).run()
   const entryType = c.req.query('entry_type')
   const includeInactive = c.req.query('include_inactive') === '1'
 
@@ -1710,6 +1720,35 @@ app.get('/api/workspaces/:wsId/transactions', async (c) => {
   return c.json({ data: results })
 })
 
+function nextMonthString(month: string) {
+  const date = new Date(`${month}-01T00:00:00Z`)
+  date.setUTCMonth(date.getUTCMonth() + 1)
+  return date.toISOString().slice(0, 7)
+}
+
+async function syncCarryForwardPair(db: D1Database, wsId: string, userId: number, sourceId: number) {
+  const source = await db.prepare('SELECT * FROM transactions WHERE id = ? AND workspace_id = ?').bind(sourceId, wsId).first<any>()
+  const marker = `[Sayin Carry Forward] source_id:${sourceId}`
+  const pair = await db.prepare('SELECT id FROM transactions WHERE workspace_id = ? AND notes = ?').bind(wsId, marker).first<{ id: number }>()
+  const isSource = source && source.entry_type === 'Expense' && source.category === 'Carry to Next Month' && !String(source.notes || '').startsWith('[Sayin Carry Forward]')
+  if (!isSource) {
+    if (pair?.id) await db.prepare('DELETE FROM transactions WHERE id = ? AND workspace_id = ?').bind(pair.id, wsId).run()
+    return
+  }
+  const nextMonth = nextMonthString(String(source.tx_month || source.tx_date).slice(0, 7))
+  const nextDate = `${nextMonth}-01`
+  if (pair?.id) {
+    await db.prepare(`UPDATE transactions
+      SET tx_date = ?, member_name = ?, entry_type = 'Income', category = 'Carry from Previous Month', amount_mmk = ?, currency = ?, payment_method = 'Internal Transfer', notes = ?, pool_id = NULL
+      WHERE id = ? AND workspace_id = ?`).bind(nextDate, source.member_name, source.amount_mmk, source.currency || 'MMK', marker, pair.id, wsId).run()
+  } else {
+    await db.prepare(`INSERT INTO transactions
+      (workspace_id, user_id, tx_date, member_name, entry_type, category, amount_mmk, currency, payment_method, notes, pool_id)
+      VALUES (?, ?, ?, ?, 'Income', 'Carry from Previous Month', ?, ?, 'Internal Transfer', ?, NULL)`)
+      .bind(wsId, userId, nextDate, source.member_name, source.amount_mmk, source.currency || 'MMK', marker).run()
+  }
+}
+
 app.post('/api/workspaces/:wsId/transactions', async (c) => {
   try {
     const user = c.get('user')
@@ -1786,6 +1825,7 @@ app.post('/api/workspaces/:wsId/transactions', async (c) => {
       .bind(wsId, user.id, txDate, memberName, entryType, category, amountMmk, currency, paymentMethod, notes, receiptKey, poolId)
       .run()
 
+    await syncCarryForwardPair(c.env.family_expense_portal_db, wsId, user.id, Number(result.meta.last_row_id))
     return c.json({ success: true, id: result.meta.last_row_id, receipt_key: receiptKey, pool_id: poolId }, 201)
   } catch (err: any) {
     return c.json({ error: err?.message || 'Failed to save transaction' }, 500)
@@ -1854,6 +1894,10 @@ app.patch('/api/workspaces/:wsId/transactions/:id', async (c) => {
       }
     }
 
+    if (!String(existing.notes || '').startsWith('[Sayin Carry Forward]')) {
+      await syncCarryForwardPair(c.env.family_expense_portal_db, wsId, user.id, id)
+    }
+
     const updated = await c.env.family_expense_portal_db
       .prepare('SELECT * FROM transactions WHERE id = ? AND workspace_id = ?')
       .bind(id, wsId)
@@ -1882,6 +1926,9 @@ app.delete('/api/workspaces/:wsId/transactions/:id', async (c) => {
     .prepare('DELETE FROM transactions WHERE id = ? AND workspace_id = ?')
     .bind(id, wsId)
     .run()
+  if (!(String(existing.notes || '').startsWith('[Sayin Carry Forward]'))) {
+    await syncCarryForwardPair(c.env.family_expense_portal_db, wsId, user.id, id)
+  }
   const isAutoReserveTransaction = existing.entry_type === 'Saving'
     && existing.category === 'Saving Reserve'
     && existing.notes === '[Sayin Cash Reserve] Surplus moved to Saving Reserve'
