@@ -936,7 +936,30 @@ app.put('/api/workspaces/:wsId/cash-reserve', async (c) => {
     VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
     ON CONFLICT(workspace_id, tx_month) DO UPDATE SET currency = excluded.currency, saving_transfer = excluded.saving_transfer, saving_withdrawal = excluded.saving_withdrawal, carry_forward = excluded.carry_forward, updated_at = datetime('now')
   `).bind(wsId, month, currency, savingTransfer, savingWithdrawal, carryForward).run()
-  return c.json({ success: true, data: { workspace_id: wsId, tx_month: month, currency, saving_transfer: savingTransfer, saving_withdrawal: savingWithdrawal, carry_forward: carryForward } })
+
+  // Keep the reserve movement visible in the normal Transactions and Saving totals.
+  // The marker makes repeated Save operations update one row instead of creating duplicates.
+  const reserveNote = '[Sayin Cash Reserve] Surplus moved to Saving Reserve'
+  const reserveTx = await c.env.family_expense_portal_db
+    .prepare(`SELECT id FROM transactions WHERE workspace_id = ? AND tx_month = ? AND entry_type = 'Saving' AND category = 'Saving Reserve' AND notes = ? LIMIT 1`)
+    .bind(wsId, month, reserveNote).first<{ id: number }>()
+  if (savingTransfer > 0) {
+    if (reserveTx) {
+      await c.env.family_expense_portal_db.prepare(`
+        UPDATE transactions SET tx_date = ?, member_name = ?, amount_mmk = ?, currency = ?
+        WHERE id = ? AND workspace_id = ?
+      `).bind(`${month}-01`, user.display_name, savingTransfer, currency, reserveTx.id, wsId).run()
+    } else {
+      await c.env.family_expense_portal_db.prepare(`
+        INSERT INTO transactions (workspace_id, user_id, tx_date, member_name, entry_type, category, amount_mmk, currency, payment_method, notes, pool_id)
+        VALUES (?, ?, ?, ?, 'Saving', 'Saving Reserve', ?, ?, 'Internal Transfer', ?, NULL)
+      `).bind(wsId, user.id, `${month}-01`, user.display_name, savingTransfer, currency, reserveNote).run()
+    }
+  } else if (reserveTx) {
+    await c.env.family_expense_portal_db.prepare('DELETE FROM transactions WHERE id = ? AND workspace_id = ?').bind(reserveTx.id, wsId).run()
+  }
+
+  return c.json({ success: true, data: { workspace_id: wsId, tx_month: month, currency, saving_transfer: savingTransfer, saving_withdrawal: savingWithdrawal, carry_forward: carryForward, saving_transaction_id: reserveTx?.id || null } })
 })
 
 app.get('/api/workspaces/:wsId/pools', async (c) => {
