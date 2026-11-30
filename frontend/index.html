@@ -4159,8 +4159,26 @@ input[type="date"]::-webkit-date-and-time-value {
       }
     }
 
-    $('cashPlanSaving')?.addEventListener('input', renderCashReservePlan);
-    $('cashPlanCarryInput')?.addEventListener('input', renderCashReservePlan);
+    function rebalanceCashPlanSplit(changedField) {
+      const nums = getCashPlanNumbers();
+      const savingInput = $('cashPlanSaving');
+      const carryInput = $('cashPlanCarryInput');
+      if (!savingInput || !carryInput) return;
+      const surplus = Math.max(0, Number(nums.surplus || 0));
+      if (changedField === 'carry') {
+        const carry = Math.min(Math.max(0, Number(carryInput.value || 0)), surplus);
+        carryInput.value = carry;
+        savingInput.value = Math.min(Math.max(0, Number(savingInput.value || 0)), Math.max(0, surplus - carry));
+      } else {
+        const saving = Math.min(Math.max(0, Number(savingInput.value || 0)), surplus);
+        savingInput.value = saving;
+        carryInput.value = Math.min(Math.max(0, Number(carryInput.value || 0)), Math.max(0, surplus - saving));
+      }
+      renderCashReservePlan();
+    }
+
+    $('cashPlanSaving')?.addEventListener('input', () => rebalanceCashPlanSplit('saving'));
+    $('cashPlanCarryInput')?.addEventListener('input', () => rebalanceCashPlanSplit('carry'));
     $('cashPlanWithdrawal')?.addEventListener('input', renderCashReservePlan);
     $('cashPlanSaving')?.addEventListener('blur', renderCashReservePlan);
     $('cashPlanCarryInput')?.addEventListener('blur', renderCashReservePlan);
