@@ -2294,11 +2294,17 @@ app.patch('/api/workspaces/:wsId/transactions/:id', async (c) => {
     const existing = await c.env.family_expense_portal_db
       .prepare('SELECT * FROM transactions WHERE id = ? AND workspace_id = ?')
       .bind(id, wsId)
-      .first<{ tx_date: string; tx_month: string; member_name: string; entry_type: string; category: string; amount_mmk: number; currency?: string; payment_method: string; notes: string | null; pool_id: number | null }>()
+      .first<{ tx_date: string; tx_month: string; member_name: string; entry_type: string; category: string; amount_mmk: number; currency?: string; payment_method: string; notes: string | null; pool_id: number | null; receipt_key: string | null }>()
     if (!existing) return c.json({ error: 'Transaction not found' }, 404)
 
-    const body = await c.req.json().catch(() => ({}))
+    const contentType = c.req.header('content-type') || ''
+    const isJson = contentType.includes('application/json')
+    const body: Record<string, any> = isJson
+      ? await c.req.json().catch(() => ({}))
+      : await c.req.parseBody().catch(() => ({}))
+
     const txDate = typeof body.tx_date === 'string' && body.tx_date.trim() ? body.tx_date.trim() : existing.tx_date
+    const txMonth = txDate.slice(0, 7)
     const memberName = typeof body.member_name === 'string' && body.member_name.trim() ? body.member_name.trim() : existing.member_name
     const entryType = typeof body.entry_type === 'string' && ['Income', 'Expense', 'Saving'].includes(body.entry_type) ? body.entry_type : existing.entry_type
     const category = typeof body.category === 'string' && body.category.trim() ? body.category.trim() : existing.category
@@ -2314,13 +2320,34 @@ app.patch('/api/workspaces/:wsId/transactions/:id', async (c) => {
 
     if (!txDate || !memberName || !category || !(amountMmk > 0)) return c.json({ error: 'Invalid input fields' }, 400)
 
+    let receiptKey: string | null = existing.receipt_key
+    const removeReceipt = String(body.remove_receipt || '').toLowerCase() === 'true' || body.remove_receipt === '1'
+    const file = !isJson ? body.receipt : null
+
+    if (file && typeof file === 'object' && 'arrayBuffer' in file && Number((file as File).size || 0) > 0) {
+      if (existing.receipt_key) {
+        await c.env.family_expense_receipts.delete(existing.receipt_key).catch(() => {})
+      }
+      const f = file as File
+      const ext = (f.name || 'jpg').split('.').pop() || 'jpg'
+      receiptKey = `ws_${wsId}/${txMonth}/${crypto.randomUUID()}.${ext}`
+      await c.env.family_expense_receipts.put(receiptKey, await f.arrayBuffer(), {
+        httpMetadata: { contentType: f.type || 'image/jpeg' },
+      })
+    } else if (removeReceipt) {
+      if (existing.receipt_key) {
+        await c.env.family_expense_receipts.delete(existing.receipt_key).catch(() => {})
+      }
+      receiptKey = null
+    }
+
     await c.env.family_expense_portal_db
       .prepare(
         `UPDATE transactions
-         SET tx_date = ?, member_name = ?, entry_type = ?, category = ?, amount_mmk = ?, currency = ?, payment_method = ?, notes = ?, pool_id = ?
+         SET tx_date = ?, member_name = ?, entry_type = ?, category = ?, amount_mmk = ?, currency = ?, payment_method = ?, notes = ?, pool_id = ?, receipt_key = ?
          WHERE id = ? AND workspace_id = ?`
       )
-      .bind(txDate, memberName, entryType, category, amountMmk, currency, paymentMethod, notes, poolId, id, wsId)
+      .bind(txDate, memberName, entryType, category, amountMmk, currency, paymentMethod, notes, poolId, receiptKey, id, wsId)
       .run()
 
     const wasAutoReserve = existing.entry_type === 'Saving'
