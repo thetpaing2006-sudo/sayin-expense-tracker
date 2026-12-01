@@ -7759,7 +7759,7 @@ input[type="date"]::-webkit-date-and-time-value {
       function getBalanceImpact(tx) {
         const amount = Math.max(0, Number(tx?.amount_mmk || 0));
         if (isCarryForwardIncome(tx) || tx?.entry_type === 'Income') return amount;
-        if (tx?.entry_type === 'Expense') return -amount;
+         if (tx?.entry_type === 'Expense') return -amount;
         if (tx?.entry_type === 'Saving') return -getSignedSavingAmount(tx);
         return 0;
       }
@@ -7992,10 +7992,11 @@ input[type="date"]::-webkit-date-and-time-value {
           const remSum = monthPools.reduce((a, p) => a + Number(p.remaining_balance || 0), 0);
           return { title: `Budget Pools & Categories (${state.month})`, meta: `${monthPools.length} pools · Remaining: ${fmtNum(remSum)} ${cur}`, mode: 'pools', pools: monthPools, rows: getHomeOrMonthTx(), cur };
         }
-        if (cardKey === 'home:net') {
+      if (cardKey === 'home:net') {
   const rows = getHomeOrMonthTx()
     .filter((t) => getTransactionCurrency(t) === String(cur).toUpperCase());
   const net = rows.reduce((sum, t) => sum + getBalanceImpact(t), 0);
+
   return {
     title: `Net Balance Ledger (${state.month})`,
     meta: `${rows.length} records · Net effect: ${fmtNum(net)} ${cur}`,
