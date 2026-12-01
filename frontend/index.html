@@ -3138,6 +3138,35 @@ input[type="date"]::-webkit-date-and-time-value {
       return iso ? iso.slice(0, 7) : '';
     }
 
+    // Yearly mode can receive the same logical row more than once when an API
+    // response contains legacy/system duplicates with different id types or ids.
+    // Keep one row by database id first, then by the complete transaction shape.
+    function dedupeTransactionRows(rows) {
+      const seen = new Set();
+      const out = [];
+      for (const tx of Array.isArray(rows) ? rows : []) {
+        const id = tx?.id;
+        const hasId = id !== undefined && id !== null && String(id).trim() !== '';
+        const shape = [
+          normalizeIsoDate(tx?.tx_date) || String(tx?.tx_date || '').trim(),
+          String(tx?.member_name || '').trim().toLowerCase(),
+          String(tx?.entry_type || '').trim().toLowerCase(),
+          String(tx?.category || '').trim().toLowerCase(),
+          Number(tx?.amount_mmk || 0),
+          getTransactionCurrency(tx),
+          tx?.pool_id === null || tx?.pool_id === undefined ? '' : String(tx.pool_id).trim(),
+          String(tx?.pool_name || '').trim().toLowerCase(),
+          String(tx?.payment_method || '').trim().toLowerCase(),
+          String(tx?.notes || '').trim()
+        ].join('|');
+        const keys = hasId ? [`id:${String(id).trim()}`, `shape:${shape}`] : [`shape:${shape}`];
+        if (keys.some((key) => seen.has(key))) continue;
+        keys.forEach((key) => seen.add(key));
+        out.push(tx);
+      }
+      return out;
+    }
+
     function getWeekRangeFromDate(dateStr) {
       const iso = normalizeIsoDate(dateStr) || new Date().toISOString().slice(0, 10);
       const [y, m, d] = iso.split('-').map(Number);
@@ -3869,10 +3898,18 @@ input[type="date"]::-webkit-date-and-time-value {
           else {
             const idx = extraMonths.indexOf(ym);
             const rawList = idx >= 0 ? (extraTxResults[idx]?.data || []) : [];
-            multiTxMap.set(ym, rawList.filter((t) => { const tm = getMonthFromDate(t.tx_date); return !tm || tm === ym; }));
+            // A transaction with a valid date belongs to exactly one month.
+            // Legacy rows without a parsable date are kept only in the active
+            // month so yearly mode cannot repeat them for every requested month.
+            multiTxMap.set(ym, rawList.filter((t) => {
+              const tm = getMonthFromDate(t.tx_date);
+              return tm === ym || (!tm && ym === state.month);
+            }));
           }
         });
-        state.yearlyTransactions = neededMonths.flatMap((ym) => multiTxMap.get(ym) || []);
+        state.yearlyTransactions = dedupeTransactionRows(
+          neededMonths.flatMap((ym) => multiTxMap.get(ym) || [])
+        );
 
         const trendMap = new Map();
         prevFiveMonths.forEach((pm, idx) => {
