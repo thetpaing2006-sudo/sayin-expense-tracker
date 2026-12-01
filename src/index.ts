@@ -2103,7 +2103,32 @@ async function repairRetroSettlementPairs(db: D1Database, wsId: string, userId: 
     .all<{ notes: string | null }>()
   for (const row of rows.results || []) {
     const match = String(row.notes || '').match(/^\[Sayin Retro Settlement\] source_id:(\d+)$/)
-    if (match) await syncRetroSettlementPair(db, wsId, userId, Number(match[1]))
+    if (!match) continue
+    const sourceId = Number(match[1])
+    await syncRetroSettlementPair(db, wsId, userId, sourceId)
+    const source = await db
+      .prepare(`SELECT tx_date, tx_month, member_name, amount_mmk, currency FROM transactions WHERE id = ? AND workspace_id = ? AND entry_type = 'Expense' AND LOWER(TRIM(COALESCE(category, ''))) NOT IN ('carry to next month', 'carry from previous month')`)
+      .bind(sourceId, wsId)
+      .first<{ tx_date: string; tx_month: string; member_name: string; amount_mmk: number; currency: string }>()
+    if (!source) continue
+    const marker = `[Sayin Retro Settlement] source_id:${sourceId}`
+    const destination = await db
+      .prepare(`SELECT tx_month, tx_date FROM transactions WHERE workspace_id = ? AND notes = ? AND LOWER(TRIM(COALESCE(category, ''))) = 'carry from previous month' LIMIT 1`)
+      .bind(wsId, marker)
+      .first<{ tx_month: string; tx_date: string }>()
+    if (!destination) continue
+    const sourceMonth = String(source.tx_month || source.tx_date || '').slice(0, 7)
+    const destinationMonth = String(destination.tx_month || destination.tx_date || '').slice(0, 7)
+    if (!/^\d{4}-\d{2}$/.test(sourceMonth) || !/^\d{4}-\d{2}$/.test(destinationMonth) || destinationMonth <= sourceMonth) continue
+    await db.prepare(`UPDATE transactions SET entry_type = 'Income', category = 'Carry to Next Month' WHERE workspace_id = ? AND notes = ? AND LOWER(TRIM(COALESCE(category, ''))) = 'carry to next month'`).bind(wsId, marker).run()
+    const sourceRow = await db
+      .prepare(`SELECT id FROM transactions WHERE workspace_id = ? AND notes = ? AND LOWER(TRIM(COALESCE(category, ''))) = 'carry to next month' LIMIT 1`)
+      .bind(wsId, marker)
+      .first<{ id: number }>()
+    if (!sourceRow) {
+      await db.prepare(`INSERT INTO transactions (workspace_id, user_id, tx_date, member_name, entry_type, category, amount_mmk, currency, payment_method, notes, pool_id) VALUES (?, ?, ?, ?, 'Income', 'Carry to Next Month', ?, ?, 'Internal Transfer', ?, NULL)`)
+        .bind(wsId, userId, `${sourceMonth}-01`, source.member_name || 'System', Math.max(0, Number(source.amount_mmk || 0)), source.currency || 'MMK', marker).run()
+    }
   }
 }
 
