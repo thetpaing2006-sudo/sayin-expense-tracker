@@ -5107,11 +5107,10 @@ input[type="date"]::-webkit-date-and-time-value {
         if (!isWorkspaceCurrencyTransaction(tx)) continue;
         const amt = Number(tx.amount_mmk || 0);
         const type = tx.entry_type;
-        // Carry to Next Month is only a marker in the source month. The
-        // actual settlement is charged once in the destination month as the
-        // paired Carry from Previous Month row.
+        // Carry to Next Month is only a source marker. The paired Carry from
+        // Previous Month is added as positive available balance in its month.
         if (isCarryToNextMonth(tx)) continue;
-        if (isCarryForwardIncome(tx)) totalExpense += amt;
+        if (isCarryForwardIncome(tx)) totalCarryForward += amt;
         else if (type === 'Income') totalIncome += amt;
         else if (type === 'Saving') totalSaving += getSignedSavingAmount(tx);
         else totalExpense += amt;
@@ -5212,7 +5211,7 @@ input[type="date"]::-webkit-date-and-time-value {
           const amt = Number(tx.amount_mmk || 0);
           const type = tx.entry_type;
           if (isCarryToNextMonth(tx)) continue;
-          if (isCarryForwardIncome(tx)) totalExpense += amt;
+          if (isCarryForwardIncome(tx)) totalCarryForward += amt;
           else if (type === 'Income') totalIncome += amt;
           else if (type === 'Saving') totalSaving += getSignedSavingAmount(tx);
           else totalExpense += amt;
@@ -6441,9 +6440,7 @@ input[type="date"]::-webkit-date-and-time-value {
         if (!Number.isFinite(amount) || amount <= 0) continue;
         if (!map.has(currency)) map.set(currency, { currency, income: 0, expense: 0, saving: 0, carryForward: 0, count: 0 });
         const row = map.get(currency);
-        // The paired row is the actual settlement and is charged once in this
-        // month, despite being stored as an Income for carry-forward pairing.
-        if (isCarryForwardIncome(tx)) row.expense += amount;
+        if (isCarryForwardIncome(tx)) row.carryForward += amount;
         else if (tx.entry_type === 'Income') row.income += amount;
         else if (tx.entry_type === 'Saving') row.saving += getSignedSavingAmount(tx);
         else row.expense += amount;
@@ -7804,12 +7801,12 @@ input[type="date"]::-webkit-date-and-time-value {
       const isCarryToNext = category === 'carry to next month';
       const isCarryFromPrevious = category === 'carry from previous month';
       return {
-        // Carry to Next Month is a source marker, not an outflow in the
-        // source month. Its paired row is the actual settlement outflow.
+        // Carry to Next Month is a source marker. Its paired row is positive
+        // carry-in in the destination month.
         cashflow: isCarryToNext
           ? 0
           : isCarryFromPrevious
-            ? -amount
+            ? amount
             : type === 'income' || isSavingWithdrawal ? amount : type === 'expense' || type === 'saving' ? -amount : amount,
         savingBalance: type === 'saving' ? (isSavingWithdrawal ? -amount : amount) : 0,
       };
@@ -8175,7 +8172,7 @@ input[type="date"]::-webkit-date-and-time-value {
       function getBalanceImpact(tx) {
         const amount = Math.max(0, Number(tx?.amount_mmk || 0));
         if (isCarryToNextMonth(tx)) return 0;
-        if (isCarryForwardIncome(tx)) return -amount;
+        if (isCarryForwardIncome(tx)) return amount;
         if (tx?.entry_type === 'Income') return amount;
         if (tx?.entry_type === 'Expense') return -amount;
         if (tx?.entry_type === 'Saving') return -getSignedSavingAmount(tx);
