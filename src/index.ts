@@ -1048,9 +1048,11 @@ app.patch('/api/workspaces/:wsId/settings', async (c) => {
     .prepare(
       `UPDATE workspace_settings
        SET workspace_name = ?, currency = ?, members_json = ?, payment_methods_json = ?, updated_at = datetime('now')
-       WHERE workspace_id = ?`
+       WHERE workspace_id = ?
+         AND (workspace_name IS NOT ? OR currency IS NOT ? OR members_json IS NOT ? OR payment_methods_json IS NOT ?)`
     )
-    .bind(workspaceName, currency, JSON.stringify(members), JSON.stringify(paymentMethods), wsId)
+    .bind(workspaceName, currency, JSON.stringify(members), JSON.stringify(paymentMethods), wsId,
+      workspaceName, currency, JSON.stringify(members), JSON.stringify(paymentMethods))
     .run()
 
   const updated = await getSettingsForSharedWs(c.env.family_expense_portal_db, wsId, user)
@@ -1182,6 +1184,10 @@ app.put('/api/workspaces/:wsId/cash-reserve', async (c) => {
     INSERT INTO cash_reserve_plans (workspace_id, tx_month, currency, saving_transfer, saving_withdrawal, carry_forward, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
     ON CONFLICT(workspace_id, tx_month) DO UPDATE SET currency = excluded.currency, saving_transfer = excluded.saving_transfer, saving_withdrawal = excluded.saving_withdrawal, carry_forward = excluded.carry_forward, updated_at = datetime('now')
+    WHERE cash_reserve_plans.currency IS NOT excluded.currency
+       OR cash_reserve_plans.saving_transfer IS NOT excluded.saving_transfer
+       OR cash_reserve_plans.saving_withdrawal IS NOT excluded.saving_withdrawal
+       OR cash_reserve_plans.carry_forward IS NOT excluded.carry_forward
   `).bind(wsId, month, currency, savingTransfer, savingWithdrawal, carryForward).run()
 
   // Keep the reserve movement visible in the normal Transactions and Saving totals.
@@ -1195,7 +1201,8 @@ app.put('/api/workspaces/:wsId/cash-reserve', async (c) => {
       await c.env.family_expense_portal_db.prepare(`
         UPDATE transactions SET tx_date = ?, member_name = ?, amount_mmk = ?, currency = ?
         WHERE id = ? AND workspace_id = ?
-      `).bind(`${month}-01`, user.display_name, savingTransfer, currency, reserveTx.id, wsId).run()
+          AND (tx_date IS NOT ? OR member_name IS NOT ? OR amount_mmk IS NOT ? OR currency IS NOT ?)
+      `).bind(`${month}-01`, user.display_name, savingTransfer, currency, reserveTx.id, wsId, `${month}-01`, user.display_name, savingTransfer, currency).run()
     } else {
       await c.env.family_expense_portal_db.prepare(`
         INSERT INTO transactions (workspace_id, user_id, tx_date, member_name, entry_type, category, amount_mmk, currency, payment_method, notes, pool_id)
@@ -1435,9 +1442,10 @@ app.patch('/api/workspaces/:wsId/pools/:poolId', async (c) => {
       .prepare(
         `UPDATE budget_pools
          SET pool_name = ?, default_amount = ?, color_tag = ?, is_active = ?
-         WHERE id = ? AND workspace_id = ?`
+         WHERE id = ? AND workspace_id = ?
+           AND (pool_name IS NOT ? OR default_amount IS NOT ? OR color_tag IS NOT ? OR is_active IS NOT ?)`
       )
-      .bind(poolName, defaultAmount, colorTag, isActive, poolId, wsId)
+      .bind(poolName, defaultAmount, colorTag, isActive, poolId, wsId, poolName, defaultAmount, colorTag, isActive)
       .run()
   } catch (err: any) {
     const msg = String(err?.message || '')
@@ -1463,7 +1471,8 @@ app.patch('/api/workspaces/:wsId/pools/:poolId', async (c) => {
             `INSERT INTO budget_pool_overrides (workspace_id, pool_id, tx_month, allocated_amount, updated_at)
              VALUES (?, ?, ?, ?, datetime('now'))
              ON CONFLICT(workspace_id, pool_id, tx_month)
-             DO UPDATE SET allocated_amount = excluded.allocated_amount, updated_at = datetime('now')`
+             DO UPDATE SET allocated_amount = excluded.allocated_amount, updated_at = datetime('now')
+             WHERE budget_pool_overrides.allocated_amount IS NOT excluded.allocated_amount`
           )
           .bind(wsId, poolId, month, monthAlloc)
           .run()
@@ -1534,7 +1543,8 @@ app.put('/api/workspaces/:wsId/pools/:poolId/month-budget', async (c) => {
       `INSERT INTO budget_pool_overrides (workspace_id, pool_id, tx_month, allocated_amount, updated_at)
        VALUES (?, ?, ?, ?, datetime('now'))
        ON CONFLICT(workspace_id, pool_id, tx_month)
-       DO UPDATE SET allocated_amount = excluded.allocated_amount, updated_at = datetime('now')`
+       DO UPDATE SET allocated_amount = excluded.allocated_amount, updated_at = datetime('now')
+       WHERE budget_pool_overrides.allocated_amount IS NOT excluded.allocated_amount`
     )
     .bind(wsId, poolId, month, allocatedAmount)
     .run()
@@ -1719,9 +1729,10 @@ app.patch('/api/workspaces/:wsId/categories/:id', async (c) => {
       .prepare(
         `UPDATE transactions
          SET pool_id = ?
-         WHERE workspace_id = ? AND entry_type = ? AND category = ?`
+         WHERE workspace_id = ? AND entry_type = ? AND category = ?
+           AND pool_id IS NOT ?`
       )
-      .bind(newPoolId, wsId, entryType, name)
+      .bind(newPoolId, wsId, entryType, name, newPoolId)
       .run()
   }
 
