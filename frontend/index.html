@@ -7756,6 +7756,52 @@ input[type="date"]::-webkit-date-and-time-value {
         return { groups, grandTotal };
       }
 
+      function getBalanceImpact(tx) {
+        const amount = Math.max(0, Number(tx?.amount_mmk || 0));
+        if (isCarryForwardIncome(tx) || tx?.entry_type === 'Income') return amount;
+        if (tx?.entry_type === 'Expense') return -amount;
+        if (tx?.entry_type === 'Saving') return -getSignedSavingAmount(tx);
+        return 0;
+      }
+
+      function buildSignedTransactionTableHtml(rows, cur, kind = 'balance') {
+        const list = Array.isArray(rows) ? [...rows] : [];
+        const signedAmount = (tx) => kind === 'saving' ? getSignedSavingAmount(tx) : getBalanceImpact(tx);
+        const total = list.reduce((sum, tx) => sum + signedAmount(tx), 0);
+        if (!list.length) return '<div class="table-wrap"><table><tbody><tr><td class="muted">No matching transactions.</td></tr></tbody></table></div>';
+        list.sort((a, b) => String(b.tx_date || '').localeCompare(String(a.tx_date || '')) || Number(b.id || 0) - Number(a.id || 0));
+        const body = list.map((tx) => {
+          const impact = signedAmount(tx);
+          const sign = impact > 0 ? '+' : impact < 0 ? '−' : '';
+          const color = impact > 0 ? 'var(--income)' : impact < 0 ? 'var(--expense)' : 'var(--muted)';
+          return `<tr>
+            <td>${escapeHtml(normalizeIsoDate(tx.tx_date) || tx.tx_date || '-')}</td>
+            <td>${escapeHtml(tx.member_name || '-')}</td>
+            <td><span class="pill ${escapeHtml(tx.entry_type || '')}">${escapeHtml(tx.entry_type || '-')}</span></td>
+            <td>${escapeHtml(tx.category || '-')}</td>
+            <td><strong style="color:${color};">${sign}${fmtNum(Math.abs(impact))} ${escapeHtml(getTransactionCurrency(tx) || cur)}</strong></td>
+            <td>${escapeHtml(tx.payment_method || '-')}</td>
+            <td>${escapeHtml(tx.notes || '-')}</td>
+          </tr>`;
+        }).join('');
+        const sign = total > 0 ? '+' : total < 0 ? '−' : '';
+        const color = total > 0 ? 'var(--income)' : total < 0 ? 'var(--expense)' : 'var(--muted)';
+        return `<div class="table-wrap"><table>
+          <thead><tr><th>Date</th><th>Member</th><th>Type</th><th>Category</th><th>${kind === 'saving' ? 'Saving Flow' : 'Balance Impact'}</th><th>Payment</th><th>Notes</th></tr></thead>
+          <tbody>${body}</tbody>
+          <tfoot><tr><td colspan="4" style="text-align:right;"><strong>Net ${kind === 'saving' ? 'Saving Flow' : 'Balance Impact'}</strong></td><td colspan="3"><strong style="color:${color};">${sign}${fmtNum(Math.abs(total))} ${escapeHtml(cur)}</strong></td></tr></tfoot>
+        </table></div>`;
+      }
+
+      function buildReserveHistoryTableHtml(rows, cur) {
+        const list = Array.isArray(rows) ? rows : [];
+        if (!list.length) return '<div class="table-wrap"><table><tbody><tr><td class="muted">No Saving Reserve history.</td></tr></tbody></table></div>';
+        return `<div class="table-wrap"><table>
+          <thead><tr><th>Month</th><th>Moved to Reserve</th><th>Withdrawn for Pools</th><th>Reserve Balance</th><th>Carry Forward</th></tr></thead>
+          <tbody>${list.map((r) => { const withdrawn = Number(r.fundingFromSavingReserve || 0); return `<tr><td>${escapeHtml(r.month || '-')}</td><td class="inc">${fmtNum(r.savingTransfer || 0)} ${escapeHtml(cur)}</td><td class="${withdrawn > 0 ? 'exp' : 'muted'}">${withdrawn > 0 ? '−' : ''}${fmtNum(withdrawn)} ${escapeHtml(cur)}</td><td><strong>${fmtNum(r.closingReserveBalance || 0)} ${escapeHtml(cur)}</strong></td><td>${fmtNum(r.carryForwardToNextMonth || 0)} ${escapeHtml(cur)}</td></tr>`; }).join('')}</tbody>
+        </table></div>`;
+      }
+
       function buildCategoryMappedTableHtml(rows, cur, openCatsSet, emptyMsg) {
         const { groups, grandTotal } = groupTransactionsByCategory(rows);
         if (!groups.length) {
@@ -7976,7 +8022,9 @@ input[type="date"]::-webkit-date-and-time-value {
             return { title: `Remaining Pool Balances (${periodLabel})`, meta: `${pools.length} pools · Remaining: ${fmtNum(rem)} ${cur}`, mode: 'pools', pools, rows: txList, cur };
           }
           if (cardKey === 'dash:net') {
-            return { title: `All Period Activity by Category (${periodLabel})`, meta: `${txList.length} records`, mode: 'cat_tx', rows: txList, cur };
+            const rows = txList.filter((t) => getTransactionCurrency(t) === String(cur).toUpperCase());
+            const net = rows.reduce((sum, t) => sum + getBalanceImpact(t), 0);
+            return { title: `Net Balance Ledger (${periodLabel})`, meta: `${rows.length} records · Net effect: ${fmtNum(net)} ${cur}`, mode: 'balance_tx', rows, cur };
           }
         }
 
@@ -8004,6 +8052,23 @@ input[type="date"]::-webkit-date-and-time-value {
             const rows = getHomeOrMonthTx().filter((t) => t.entry_type === 'Expense' && t.pool_id !== null && t.pool_id !== undefined && String(t.pool_id).trim() !== '');
             const sum = rows.reduce((a, b) => a + Number(b.amount_mmk || 0), 0);
             return { title: `Pool Expense by Category (${state.month})`, meta: `${rows.length} items · Total: ${fmtNum(sum)} ${cur}`, mode: 'cat_tx', rows, cur, txType: 'Expense' };
+          }
+          if (cardKey === 'poolmgr:netBalance') {
+            const rows = getHomeOrMonthTx().filter((t) => getTransactionCurrency(t) === String(cur).toUpperCase());
+            const net = rows.reduce((sum, t) => sum + getBalanceImpact(t), 0);
+            return { title: `Net Balance Ledger (${state.month})`, meta: `${rows.length} records · Net effect: ${fmtNum(net)} ${cur}`, mode: 'balance_tx', rows, cur };
+          }
+          if (cardKey === 'poolmgr:reserveFunding') {
+            const rows = Array.isArray(state.poolBalanceHistory) ? state.poolBalanceHistory : [];
+            return { title: `Saving Reserve Funding History (${state.month})`, meta: `${rows.length} month(s) · Pool reserve inflows and withdrawals`, mode: 'reserve_history', rows, cur };
+          }
+          if (cardKey === 'poolmgr:manualSaving') {
+            const rows = getHomeOrMonthTx().filter((t) => t.entry_type === 'Saving'
+              && t.category !== 'Saving Reserve'
+              && !String(t.notes || '').includes('[Sayin Cash Reserve]')
+              && getTransactionCurrency(t) === String(cur).toUpperCase());
+            const net = rows.reduce((sum, t) => sum + getSignedSavingAmount(t), 0);
+            return { title: `Manual Saving Activity (${state.month})`, meta: `${rows.length} transaction(s) this month · Net flow: ${fmtNum(net)} ${cur} · Card total accumulates through this month`, mode: 'saving_tx', rows, cur };
           }
         }
         return null;
@@ -8033,7 +8098,13 @@ input[type="date"]::-webkit-date-and-time-value {
 
         const tableHtml = info.mode === 'pools'
           ? buildPoolSummaryTableHtml(info.pools, info.cur, info.rows, openCatsSet)
-          : buildCategoryMappedTableHtml(info.rows, info.cur, openCatsSet);
+          : info.mode === 'balance_tx'
+            ? buildSignedTransactionTableHtml(info.rows, info.cur, 'balance')
+            : info.mode === 'saving_tx'
+              ? buildSignedTransactionTableHtml(info.rows, info.cur, 'saving')
+              : info.mode === 'reserve_history'
+                ? buildReserveHistoryTableHtml(info.rows, info.cur)
+                : buildCategoryMappedTableHtml(info.rows, info.cur, openCatsSet);
 
         panel.innerHTML = `
           <div class="inline-card-panel-head">
@@ -8042,7 +8113,7 @@ input[type="date"]::-webkit-date-and-time-value {
               <span class="muted" style="margin-left:8px;">${escapeHtml(info.meta)}</span>
             </div>
             <div class="inline-form" style="gap:6px;">
-              <button type="button" class="small" data-inline-expand-all>${openCatsSet.size ? 'Collapse All' : 'Expand All'}</button>
+              ${info.mode === 'pools' || info.mode === 'cat_tx' ? `<button type="button" class="small" data-inline-expand-all>${openCatsSet.size ? 'Collapse All' : 'Expand All'}</button>` : ''}
               ${info.mode === 'cat_tx' ? '<button type="button" class="small" data-inline-open-tx>Open in Transactions ↗</button>' : ''}
               <button type="button" class="small danger" data-inline-close>Hide ✕</button>
             </div>
@@ -8188,7 +8259,10 @@ input[type="date"]::-webkit-date-and-time-value {
           bindInlineGrid(pmGrid, 'poolmgr-kpi', [
             { el: cards[0], key: 'poolmgr:budget' },
             { el: cards[1], key: 'poolmgr:spent' },
-            { el: cards[2], key: 'poolmgr:remaining' }
+            { el: cards[2], key: 'poolmgr:remaining' },
+            { el: cards[3], key: 'poolmgr:netBalance' },
+            { el: cards[4], key: 'poolmgr:reserveFunding' },
+            { el: cards[5], key: 'poolmgr:manualSaving' }
           ]);
         }
       }
