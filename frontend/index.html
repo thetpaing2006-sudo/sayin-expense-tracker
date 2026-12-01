@@ -4034,6 +4034,23 @@ input[type="date"]::-webkit-date-and-time-value {
         && String(tx?.category || '').trim().toLowerCase() === 'carry from previous month';
     }
 
+    function isCarryToNextMonth(tx) {
+      return String(tx?.category || '').trim().toLowerCase() === 'carry to next month';
+    }
+
+    // Carry-to-next and carry-from-previous are one internal transfer. In a
+    // yearly report, omit both sides when the pair stays inside the selected
+    // year; only a transfer crossing Jan/Dec remains visible at the boundary.
+    function isInternalCarryWithinYear(tx, year) {
+      const selectedYear = String(year || '').slice(0, 4);
+      if (!/^(\d{4})$/.test(selectedYear)) return false;
+      const month = getMonthFromDate(tx?.tx_date);
+      if (!/^\d{4}-\d{2}$/.test(month)) return false;
+      if (isCarryToNextMonth(tx)) return getNextMonthStr(month).slice(0, 4) === selectedYear;
+      if (isCarryForwardIncome(tx)) return getPreviousMonthStr(month).slice(0, 4) === selectedYear;
+      return false;
+    }
+
     function applyDefaultPoolForSelectedCategory() {
       const typeVal = $('txType')?.value || 'Expense';
       const catName = $('txCategory')?.value || '';
@@ -5201,6 +5218,7 @@ input[type="date"]::-webkit-date-and-time-value {
 
         for (const tx of yTx) {
           if (!isWorkspaceCurrencyTransaction(tx)) continue;
+          if (isInternalCarryWithinYear(tx, year)) continue;
           const amt = Number(tx.amount_mmk || 0);
           const type = tx.entry_type;
           if (isCarryForwardIncome(tx)) totalCarryForward += amt;
@@ -6422,9 +6440,10 @@ input[type="date"]::-webkit-date-and-time-value {
         : '<tr><td colspan="5" class="muted">No member transactions for this period.</td></tr>';
     }
 
-    function buildCurrencySummaryList(txList, floorNegativeBalance = false) {
+    function buildCurrencySummaryList(txList, floorNegativeBalance = false, annualYear = '') {
       const map = new Map();
       for (const tx of (Array.isArray(txList) ? txList : [])) {
+        if (annualYear && isInternalCarryWithinYear(tx, annualYear)) continue;
         const currency = getTransactionCurrency(tx);
         const amount = Number(tx.amount_mmk || 0);
         if (!Number.isFinite(amount) || amount <= 0) continue;
@@ -6445,10 +6464,10 @@ input[type="date"]::-webkit-date-and-time-value {
       })).sort((a, b) => a.currency.localeCompare(b.currency));
     }
 
-    function renderCurrencySummaryCards(txList, periodLabel, floorNegativeBalance = false) {
+    function renderCurrencySummaryCards(txList, periodLabel, floorNegativeBalance = false, annualYear = '') {
       const el = $('currencySummaryGrid');
       if (!el) return [];
-      const rows = buildCurrencySummaryList(txList, floorNegativeBalance);
+      const rows = buildCurrencySummaryList(txList, floorNegativeBalance, annualYear);
       el.innerHTML = rows.length
         ? rows.map((r) => `
           <div class="currency-summary-card">
@@ -6486,7 +6505,12 @@ input[type="date"]::-webkit-date-and-time-value {
       if ($('printSubtitle')) $('printSubtitle').textContent = `Period: ${periodLabel} · Currency: ${cur}`;
       if ($('printGeneratedAt')) $('printGeneratedAt').textContent = `Generated: ${new Date().toLocaleString()}`;
 
-      const currencyRows = renderCurrencySummaryCards(txList, periodLabel, periodMode === 'monthly');
+      const currencyRows = renderCurrencySummaryCards(
+        txList,
+        periodLabel,
+        periodMode === 'monthly',
+        periodMode === 'yearly' ? String(state.month || '').slice(0, 4) : ''
+      );
       const baseRow = currencyRows.find((row) => row.currency === cur) || { income: 0, expense: 0, saving: 0, carryForward: 0, net: 0, afterSaving: 0 };
       const displayIncome = baseRow.income;
       const displayExpense = baseRow.expense;
