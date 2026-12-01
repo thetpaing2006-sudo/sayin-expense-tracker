@@ -1815,203 +1815,149 @@ function nextMonthString(month: string) {
   return date.toISOString().slice(0, 7)
 }
 
+async function reconcileCashReserveAfterLedgerChange(db: D1Database, wsId: string, month: string, userId: number, depth = 0): Promise<void> {
+  if (!/^\d{4}-\d{2}$/.test(month) || depth > 24) return
+  const plan = await db.prepare(`SELECT currency, saving_transfer, saving_withdrawal, carry_forward
+                                FROM cash_reserve_plans WHERE workspace_id = ? AND tx_month = ?`)
+    .bind(wsId, month).first<{ currency: string; saving_transfer: number; saving_withdrawal: number; carry_forward: number }>()
+  if (!plan) return
+
+  const currency = String(plan.currency || 'MMK').toUpperCase()
+  const totals = await db.prepare(`SELECT
+      COALESCE(SUM(CASE WHEN entry_type = 'Income' AND LOWER(TRIM(COALESCE(category, ''))) <> 'carry from previous month' THEN amount_mmk ELSE 0 END), 0) AS income,
+      COALESCE(SUM(CASE WHEN entry_type = 'Income' AND LOWER(TRIM(COALESCE(category, ''))) = 'carry from previous month' THEN amount_mmk ELSE 0 END), 0) AS transaction_carry,
+      COALESCE(SUM(CASE WHEN entry_type = 'Expense' AND category <> 'Carry to Next Month' THEN amount_mmk ELSE 0 END), 0) AS expense,
+      COALESCE(SUM(CASE WHEN entry_type = 'Saving' AND category <> 'Saving Reserve'
+          AND COALESCE(notes, '') NOT LIKE '%[Sayin Cash Reserve]%'
+          THEN CASE WHEN category = 'Saving Withdrawal' THEN -amount_mmk ELSE amount_mmk END ELSE 0 END), 0) AS manual_saving
+    FROM transactions
+    WHERE workspace_id = ? AND tx_month = ?
+      AND COALESCE(NULLIF(UPPER(native_currency), 'MMK'), NULLIF(UPPER(currency), ''), 'MMK') = ?`)
+    .bind(wsId, month, currency)
+    .first<{ income: number; transaction_carry: number; expense: number; manual_saving: number }>()
+  const previousPlan = await db.prepare('SELECT carry_forward FROM cash_reserve_plans WHERE workspace_id = ? AND tx_month = ?')
+    .bind(wsId, previousMonthString(month)).first<{ carry_forward: number }>()
+
+  // An incoming Carry row and the previous month's saved plan can describe the
+  // same carry. Use the larger value, matching the portal's normal funding rule.
+  const openingCarry = Math.max(Number(totals?.transaction_carry || 0), Number(previousPlan?.carry_forward || 0))
+  const availableSurplus = Math.max(0,
+    Number(totals?.income || 0) + openingCarry + Number(plan.saving_withdrawal || 0)
+      - Number(totals?.expense || 0) - Number(totals?.manual_saving || 0))
+  const plannedSaving = Math.max(0, Number(plan.saving_transfer || 0))
+  const plannedCarry = Math.max(0, Number(plan.carry_forward || 0))
+  let shortfall = Math.max(0, plannedSaving + plannedCarry - availableSurplus)
+  if (shortfall <= 0.000001) return
+
+  // Waterfall: first reduce this month's automatic Saving transfer; only once
+  // that reaches zero may the remaining shortage reduce next month's Carry.
+  const savingReduction = Math.min(plannedSaving, shortfall)
+  const newSaving = Math.max(0, plannedSaving - savingReduction)
+  shortfall -= savingReduction
+  const carryReduction = Math.min(plannedCarry, shortfall)
+  const newCarry = Math.max(0, plannedCarry - carryReduction)
+  if (Math.abs(newSaving - plannedSaving) <= 0.000001 && Math.abs(newCarry - plannedCarry) <= 0.000001) return
+
+  await db.prepare(`UPDATE cash_reserve_plans
+      SET saving_transfer = ?, carry_forward = ?, updated_at = datetime('now')
+      WHERE workspace_id = ? AND tx_month = ?
+        AND (saving_transfer IS NOT ? OR carry_forward IS NOT ?)`)
+    .bind(newSaving, newCarry, wsId, month, newSaving, newCarry).run()
+
+  // Keep the automatically-created Saving Reserve ledger row identical to its plan.
+  const reserveNote = '[Sayin Cash Reserve] Surplus moved to Saving Reserve'
+  const reserveTx = await db.prepare(`SELECT id, amount_mmk FROM transactions
+      WHERE workspace_id = ? AND tx_month = ? AND entry_type = 'Saving'
+        AND category = 'Saving Reserve' AND notes = ? LIMIT 1`)
+    .bind(wsId, month, reserveNote).first<{ id: number; amount_mmk: number }>()
+  if (newSaving > 0.000001) {
+    if (reserveTx) {
+      await db.prepare(`UPDATE transactions SET amount_mmk = ?, currency = ?
+          WHERE id = ? AND workspace_id = ? AND (amount_mmk IS NOT ? OR currency IS NOT ?)`)
+        .bind(newSaving, currency, reserveTx.id, wsId, newSaving, currency).run()
+    } else {
+      const settings = await db.prepare('SELECT currency FROM workspace_settings WHERE workspace_id = ?').bind(wsId).first<{ currency: string }>()
+      await db.prepare(`INSERT INTO transactions
+          (workspace_id, user_id, tx_date, member_name, entry_type, category, amount_mmk, currency, payment_method, notes, pool_id)
+          VALUES (?, ?, ?, ?, 'Saving', 'Saving Reserve', ?, ?, 'Internal Transfer', ?, NULL)`)
+        .bind(wsId, userId, `${month}-01`, 'System', newSaving, currency || settings?.currency || 'MMK', reserveNote).run()
+    }
+  } else if (reserveTx) {
+    await db.prepare('DELETE FROM transactions WHERE id = ? AND workspace_id = ?').bind(reserveTx.id, wsId).run()
+  }
+
+  if (carryReduction > 0.000001) {
+    // If Carry to Next Month was recorded as an Expense, adjust that source;
+    // syncCarryForwardPair will update/remove the corresponding next-month Income.
+    const carrySource = await db.prepare(`SELECT id FROM transactions
+        WHERE workspace_id = ? AND tx_month = ? AND entry_type = 'Expense'
+          AND category = 'Carry to Next Month' AND amount_mmk = ?
+          AND COALESCE(NULLIF(UPPER(native_currency), 'MMK'), NULLIF(UPPER(currency), ''), 'MMK') = ?
+        ORDER BY id DESC LIMIT 1`)
+      .bind(wsId, month, plannedCarry, currency).first<{ id: number }>()
+    if (carrySource) {
+      await db.prepare('UPDATE transactions SET amount_mmk = ? WHERE id = ? AND workspace_id = ? AND amount_mmk IS NOT ?')
+        .bind(newCarry, carrySource.id, wsId, newCarry).run()
+      await syncCarryForwardPair(db, wsId, userId, carrySource.id)
+    } else {
+      // Legacy/manual Carry Income rows are only changed when an exact, unique
+      // previous-plan amount exists, avoiding edits to ambiguous user entries.
+      const nextMonth = nextMonthString(month)
+      const matchingRows = await db.prepare(`SELECT id FROM transactions
+          WHERE workspace_id = ? AND tx_month = ? AND entry_type = 'Income'
+            AND category = 'Carry from Previous Month' AND amount_mmk = ?
+            AND COALESCE(NULLIF(UPPER(native_currency), 'MMK'), NULLIF(UPPER(currency), ''), 'MMK') = ?
+          ORDER BY id`)
+        .bind(wsId, nextMonth, plannedCarry, currency).all<{ id: number }>()
+      if ((matchingRows.results || []).length === 1) {
+        const carryIncomeId = matchingRows.results[0].id
+        if (newCarry > 0.000001) {
+          await db.prepare('UPDATE transactions SET amount_mmk = ? WHERE id = ? AND workspace_id = ? AND amount_mmk IS NOT ?')
+            .bind(newCarry, carryIncomeId, wsId, newCarry).run()
+        } else {
+          await db.prepare('DELETE FROM transactions WHERE id = ? AND workspace_id = ?').bind(carryIncomeId, wsId).run()
+        }
+        await reconcileCashReserveAfterLedgerChange(db, wsId, nextMonth, userId, depth + 1)
+      }
+    }
+  }
+}
+
 async function syncCarryForwardPair(db: D1Database, wsId: string, userId: number, sourceId: number) {
   const source = await db.prepare('SELECT * FROM transactions WHERE id = ? AND workspace_id = ?').bind(sourceId, wsId).first<any>()
   const marker = `[Sayin Carry Forward] source_id:${sourceId}`
-  const pair = await db.prepare('SELECT id FROM transactions WHERE workspace_id = ? AND notes = ?').bind(wsId, marker).first<{ id: number }>()
-  const isSource = source && source.entry_type === 'Expense' && source.category === 'Carry to Next Month' && !String(source.notes || '').startsWith('[Sayin Carry Forward]')
+  const pair = await db.prepare('SELECT id, tx_month, amount_mmk FROM transactions WHERE workspace_id = ? AND notes = ?').bind(wsId, marker).first<{ id: number; tx_month: string; amount_mmk: number }>()
+  const isSource = source && source.entry_type === 'Expense' && source.category === 'Carry to Next Month' && Number(source.amount_mmk || 0) > 0 && !String(source.notes || '').startsWith('[Sayin Carry Forward]')
   if (!isSource) {
-    if (pair?.id) await db.prepare('DELETE FROM transactions WHERE id = ? AND workspace_id = ?').bind(pair.id, wsId).run()
+    if (pair?.id) {
+      await db.prepare('DELETE FROM transactions WHERE id = ? AND workspace_id = ?').bind(pair.id, wsId).run()
+      if (Number(pair.amount_mmk || 0) > 0) await reconcileCashReserveAfterLedgerChange(db, wsId, String(pair.tx_month || '').slice(0, 7), userId)
+    }
     return
   }
   const nextMonth = nextMonthString(String(source.tx_month || source.tx_date).slice(0, 7))
   const nextDate = `${nextMonth}-01`
+  let previousPairMonth = ''
   if (pair?.id) {
+    previousPairMonth = String(pair.tx_month || '').slice(0, 7)
     await db.prepare(`UPDATE transactions
       SET tx_date = ?, member_name = ?, entry_type = 'Income', category = 'Carry from Previous Month', amount_mmk = ?, currency = ?, payment_method = 'Internal Transfer', notes = ?, pool_id = NULL
-      WHERE id = ? AND workspace_id = ?`).bind(nextDate, source.member_name, source.amount_mmk, source.currency || 'MMK', marker, pair.id, wsId).run()
+      WHERE id = ? AND workspace_id = ?
+        AND (tx_date IS NOT ? OR member_name IS NOT ? OR amount_mmk IS NOT ? OR currency IS NOT ? OR payment_method IS NOT ? OR pool_id IS NOT NULL)`)
+      .bind(nextDate, source.member_name, source.amount_mmk, source.currency || 'MMK', marker, pair.id, wsId,
+        nextDate, source.member_name, source.amount_mmk, source.currency || 'MMK', 'Internal Transfer').run()
   } else {
     await db.prepare(`INSERT INTO transactions
       (workspace_id, user_id, tx_date, member_name, entry_type, category, amount_mmk, currency, payment_method, notes, pool_id)
       VALUES (?, ?, ?, ?, 'Income', 'Carry from Previous Month', ?, ?, 'Internal Transfer', ?, NULL)`)
       .bind(wsId, userId, nextDate, source.member_name, source.amount_mmk, source.currency || 'MMK', marker).run()
+    await reconcileCashReserveAfterLedgerChange(db, wsId, nextMonth, userId)
   }
-}
-
-async function getWorkspaceCurrency(db: D1Database, wsId: string): Promise<string> {
-  const row = await db
-    .prepare('SELECT currency FROM workspace_settings WHERE workspace_id = ?')
-    .bind(wsId)
-    .first<{ currency: string }>()
-  return String(row?.currency || 'MMK').trim().toUpperCase() || 'MMK'
-}
-
-async function recalculateMonthCascade(db: D1Database, wsId: string, userId: number, startMonth: string) {
-  if (!startMonth || !/^\d{4}-\d{2}$/.test(startMonth)) return
-  await ensureBudgetPoolSchema(db)
-
-  const wsCurrency = await getWorkspaceCurrency(db, wsId)
-
-  const maxTxRow = await db
-    .prepare('SELECT MAX(tx_month) AS max_m FROM transactions WHERE workspace_id = ?')
-    .bind(wsId)
-    .first<{ max_m: string | null }>()
-  const maxPlanRow = await db
-    .prepare('SELECT MAX(tx_month) AS max_m FROM cash_reserve_plans WHERE workspace_id = ?')
-    .bind(wsId)
-    .first<{ max_m: string | null }>()
-
-  const currentMonth = new Date().toISOString().slice(0, 7)
-  let endMonth = currentMonth
-  if (maxTxRow?.max_m && maxTxRow.max_m > endMonth) endMonth = maxTxRow.max_m
-  if (maxPlanRow?.max_m && maxPlanRow.max_m > endMonth) endMonth = maxPlanRow.max_m
-
-  let cursor = startMonth
-  let safetyCounter = 0
-
-  while (cursor <= endMonth && safetyCounter < 120) {
-    safetyCounter++
-
-    const totals = await db
-      .prepare(
-        `SELECT
-           COALESCE(SUM(CASE WHEN entry_type = 'Income' AND LOWER(TRIM(COALESCE(category, ''))) <> 'carry from previous month' THEN amount_mmk ELSE 0 END), 0) AS regular_income,
-           COALESCE(SUM(CASE WHEN entry_type = 'Income' AND LOWER(TRIM(COALESCE(category, ''))) = 'carry from previous month' THEN amount_mmk ELSE 0 END), 0) AS tx_carry_in,
-           COALESCE(SUM(CASE WHEN entry_type = 'Expense' AND LOWER(TRIM(COALESCE(category, ''))) <> 'carry to next month' THEN amount_mmk ELSE 0 END), 0) AS regular_expense,
-           COALESCE(SUM(CASE WHEN entry_type = 'Expense' AND LOWER(TRIM(COALESCE(category, ''))) = 'carry to next month' AND COALESCE(notes, '') NOT LIKE '[Sayin Carry Forward]%' THEN amount_mmk ELSE 0 END), 0) AS tx_carry_out,
-           COALESCE(SUM(CASE WHEN entry_type = 'Saving' AND category <> 'Saving Reserve' AND COALESCE(notes, '') NOT LIKE '%[Sayin Cash Reserve]%' THEN CASE WHEN category = 'Saving Withdrawal' THEN -amount_mmk ELSE amount_mmk END ELSE 0 END), 0) AS manual_saving
-         FROM transactions
-         WHERE workspace_id = ?
-           AND tx_month = ?
-           AND COALESCE(NULLIF(UPPER(native_currency), 'MMK'), NULLIF(UPPER(currency), ''), 'MMK') = ?`
-      )
-      .bind(wsId, cursor, wsCurrency)
-      .first<{
-        regular_income: number
-        tx_carry_in: number
-        regular_expense: number
-        tx_carry_out: number
-        manual_saving: number
-      }>()
-
-    const prevMonth = previousMonthString(cursor)
-    const prevPlan = await db
-      .prepare('SELECT carry_forward FROM cash_reserve_plans WHERE workspace_id = ? AND tx_month = ?')
-      .bind(wsId, prevMonth)
-      .first<{ carry_forward: number }>()
-
-    const plan = await db
-      .prepare('SELECT saving_transfer, saving_withdrawal, carry_forward FROM cash_reserve_plans WHERE workspace_id = ? AND tx_month = ?')
-      .bind(wsId, cursor)
-      .first<{ saving_transfer: number; saving_withdrawal: number; carry_forward: number }>()
-
-    const regularIncome = Number(totals?.regular_income || 0)
-    const txCarryIn = Math.max(0, Number(totals?.tx_carry_in || 0))
-    const planCarryIn = Math.max(0, Number(prevPlan?.carry_forward || 0))
-    const effectiveCarryIn = Math.max(txCarryIn, planCarryIn)
-
-    const regularExpense = Number(totals?.regular_expense || 0)
-    const manualSaving = Number(totals?.manual_saving || 0)
-    const savingWithdrawal = Math.max(0, Number(plan?.saving_withdrawal || 0))
-
-    const availableSurplus = Math.max(0, regularIncome + effectiveCarryIn + savingWithdrawal - regularExpense - manualSaving)
-
-    let currentSavingTransfer = Math.max(0, Number(plan?.saving_transfer || 0))
-    let currentPlanCarryOut = Math.max(0, Number(plan?.carry_forward || 0))
-    let currentTxCarryOut = Math.max(0, Number(totals?.tx_carry_out || 0))
-
-    const totalAllocatedOut = currentSavingTransfer + Math.max(currentPlanCarryOut, currentTxCarryOut)
-
-    if (totalAllocatedOut > availableSurplus + 0.000001) {
-      let deficit = totalAllocatedOut - availableSurplus
-
-      // Step 1: Deduct from Saving Reserve (saving_transfer) FIRST
-      const deductFromSaving = Math.min(currentSavingTransfer, deficit)
-      currentSavingTransfer = Math.max(0, currentSavingTransfer - deductFromSaving)
-      deficit = Math.max(0, deficit - deductFromSaving)
-
-      // Step 2: Once Saving hits 0, deduct remaining deficit from Carry Forward to Next Month
-      if (deficit > 0) {
-        if (currentPlanCarryOut > 0) {
-          currentPlanCarryOut = Math.max(0, currentPlanCarryOut - deficit)
-        }
-        if (currentTxCarryOut > 0) {
-          const newTxCarryOut = Math.max(0, currentTxCarryOut - deficit)
-          const { results: carryTxs } = await db
-            .prepare(
-              `SELECT id, amount_mmk FROM transactions
-               WHERE workspace_id = ? AND tx_month = ? AND entry_type = 'Expense'
-                 AND LOWER(TRIM(COALESCE(category, ''))) = 'carry to next month'
-                 AND COALESCE(notes, '') NOT LIKE '[Sayin Carry Forward]%'
-               ORDER BY id DESC`
-            )
-            .bind(wsId, cursor)
-            .all<{ id: number; amount_mmk: number }>()
-
-          let remainingToCut = currentTxCarryOut - newTxCarryOut
-          for (const ctx of carryTxs || []) {
-            if (remainingToCut <= 0) break
-            const amt = Number(ctx.amount_mmk || 0)
-            if (amt <= remainingToCut + 0.000001) {
-              remainingToCut -= amt
-              await db.prepare('DELETE FROM transactions WHERE id = ? AND workspace_id = ?').bind(ctx.id, wsId).run()
-              await syncCarryForwardPair(db, wsId, userId, ctx.id)
-            } else {
-              const updatedAmt = amt - remainingToCut
-              remainingToCut = 0
-              await db
-                .prepare('UPDATE transactions SET amount_mmk = ? WHERE id = ? AND workspace_id = ?')
-                .bind(updatedAmt, ctx.id, wsId)
-                .run()
-              await syncCarryForwardPair(db, wsId, userId, ctx.id)
-            }
-          }
-        }
-      }
-
-      if (plan) {
-        await db
-          .prepare(
-            `UPDATE cash_reserve_plans
-             SET saving_transfer = ?, carry_forward = ?, updated_at = datetime('now')
-             WHERE workspace_id = ? AND tx_month = ?`
-          )
-          .bind(currentSavingTransfer, currentPlanCarryOut, wsId, cursor)
-          .run()
-      }
-
-      const reserveNote = '[Sayin Cash Reserve] Surplus moved to Saving Reserve'
-      const reserveTx = await db
-        .prepare(
-          `SELECT id FROM transactions
-           WHERE workspace_id = ? AND tx_month = ? AND entry_type = 'Saving' AND category = 'Saving Reserve' AND notes = ?
-           LIMIT 1`
-        )
-        .bind(wsId, cursor, reserveNote)
-        .first<{ id: number }>()
-
-      if (reserveTx) {
-        if (currentSavingTransfer > 0) {
-          await db
-            .prepare('UPDATE transactions SET amount_mmk = ? WHERE id = ? AND workspace_id = ?')
-            .bind(currentSavingTransfer, reserveTx.id, wsId)
-            .run()
-        } else {
-          await db.prepare('DELETE FROM transactions WHERE id = ? AND workspace_id = ?').bind(reserveTx.id, wsId).run()
-        }
-      }
-
-      await db
-        .prepare(
-          `UPDATE month_closings
-           SET next_month_surplus = ?
-           WHERE workspace_id = ? AND tx_month = ?`
-        )
-        .bind(currentPlanCarryOut, wsId, cursor)
-        .run()
-    }
-
-    cursor = nextMonthString(cursor)
+  if (pair?.id && previousPairMonth && previousPairMonth !== nextMonth && Number(pair.amount_mmk || 0) > 0) {
+    await reconcileCashReserveAfterLedgerChange(db, wsId, previousPairMonth, userId)
+  }
+  if (pair?.id && Number(source.amount_mmk || 0) < Number(pair.amount_mmk || 0)) {
+    await reconcileCashReserveAfterLedgerChange(db, wsId, nextMonth, userId)
   }
 }
 
@@ -2092,7 +2038,7 @@ app.post('/api/workspaces/:wsId/transactions', async (c) => {
       .run()
 
     await syncCarryForwardPair(c.env.family_expense_portal_db, wsId, user.id, Number(result.meta.last_row_id))
-    await recalculateMonthCascade(c.env.family_expense_portal_db, wsId, user.id, txMonth)
+    await reconcileCashReserveAfterLedgerChange(c.env.family_expense_portal_db, wsId, txMonth, user.id)
     return c.json({ success: true, id: result.meta.last_row_id, receipt_key: receiptKey, pool_id: poolId }, 201)
   } catch (err: any) {
     return c.json({ error: err?.message || 'Failed to save transaction' }, 500)
@@ -2164,9 +2110,13 @@ app.patch('/api/workspaces/:wsId/transactions/:id', async (c) => {
     if (!String(existing.notes || '').startsWith('[Sayin Carry Forward]')) {
       await syncCarryForwardPair(c.env.family_expense_portal_db, wsId, user.id, id)
     }
-    const newTxMonth = txDate.slice(0, 7)
-    const earliestMonth = existing.tx_month && existing.tx_month < newTxMonth ? existing.tx_month : newTxMonth
-    await recalculateMonthCascade(c.env.family_expense_portal_db, wsId, user.id, earliestMonth)
+
+    const oldMonth = String(existing.tx_month || existing.tx_date).slice(0, 7)
+    const newMonth = txDate.slice(0, 7)
+    await reconcileCashReserveAfterLedgerChange(c.env.family_expense_portal_db, wsId, oldMonth, user.id)
+    if (newMonth !== oldMonth) {
+      await reconcileCashReserveAfterLedgerChange(c.env.family_expense_portal_db, wsId, newMonth, user.id)
+    }
 
     const updated = await c.env.family_expense_portal_db
       .prepare('SELECT * FROM transactions WHERE id = ? AND workspace_id = ?')
@@ -2184,6 +2134,7 @@ app.delete('/api/workspaces/:wsId/transactions/:id', async (c) => {
   const id = Number(c.req.param('id'))
   if (!(await hasWorkspaceAccess(c.env.family_expense_portal_db, wsId, user))) return c.json({ error: 'Forbidden' }, 403)
   if (!id) return c.json({ error: 'Invalid transaction id' }, 400)
+  await ensureBudgetPoolSchema(c.env.family_expense_portal_db)
 
   const existing = await c.env.family_expense_portal_db
     .prepare('SELECT id, receipt_key, tx_month, entry_type, category, notes FROM transactions WHERE id = ? AND workspace_id = ?')
@@ -2199,7 +2150,6 @@ app.delete('/api/workspaces/:wsId/transactions/:id', async (c) => {
   if (!(String(existing.notes || '').startsWith('[Sayin Carry Forward]'))) {
     await syncCarryForwardPair(c.env.family_expense_portal_db, wsId, user.id, id)
   }
-  await recalculateMonthCascade(c.env.family_expense_portal_db, wsId, user.id, existing.tx_month)
   const isAutoReserveTransaction = existing.entry_type === 'Saving'
     && existing.category === 'Saving Reserve'
     && existing.notes === '[Sayin Cash Reserve] Surplus moved to Saving Reserve'
@@ -2216,6 +2166,7 @@ app.delete('/api/workspaces/:wsId/transactions/:id', async (c) => {
         AND saving_transfer = 0 AND saving_withdrawal = 0 AND carry_forward = 0
     `).bind(wsId, existing.tx_month).run()
   }
+  await reconcileCashReserveAfterLedgerChange(c.env.family_expense_portal_db, wsId, String(existing.tx_month || '').slice(0, 7), user.id)
   return c.json({ success: true, deleted_id: id })
 })
 
