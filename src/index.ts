@@ -1879,7 +1879,10 @@ async function applyRetroactiveReconciliation(
   const currentCarry = Math.max(manualCarrySum, planCarry)
   const totalAllocatedOut = currentReserveTransfer + currentCarry
 
-  // If availablePool covers currentReserveTransfer + currentCarry, no shortfall to absorb.
+  // Carry is the settlement amount produced by the retroactive transaction.
+  // It must not be capped by the source month's pre-carry balance; that would
+  // make the retro amount disappear partially and cause a second discrepancy
+  // when the paired next-month settlement is posted.
   const shortfall = Math.max(0, totalAllocatedOut - availablePool)
 
   let newReserveTransfer = currentReserveTransfer
@@ -1889,10 +1892,8 @@ async function applyRetroactiveReconciliation(
     // 1. Deduct shortfall from Saving Reserve (စုငွေ) first
     const reserveDeduct = Math.min(newReserveTransfer, shortfall)
     newReserveTransfer = Math.max(0, newReserveTransfer - reserveDeduct)
-    const remainingShortfall = Math.max(0, shortfall - reserveDeduct)
-
-    // 2. If reserve is not enough, deduct remaining shortfall from Carry to Next Month
-    newCarry = Math.max(0, newCarry - remainingShortfall)
+    // Keep newCarry unchanged. The retro settlement is intentionally carried
+    // in full and is deducted only by the paired next-month transaction.
   }
 
   // Update cash_reserve_plans for retroMonth
