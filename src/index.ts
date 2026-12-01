@@ -385,9 +385,13 @@ async function getPoolFundingLimit(db: D1Database, wsId: string, month: string) 
   // The auto-created Carry from Previous Month transaction and legacy reserve-plan
   // carry can represent the same amount; count the larger source, not both.
   const carryForward = Math.max(transactionCarry, Math.max(0, Number(previousPlan?.carry_forward || 0)))
-  const netBalance = income - expense - saving + transactionCarry
+  const rawNetBalance = income - expense - saving + transactionCarry
+  // A monthly deficit is carried forward as a payable and settled by the
+  // following month's actual payment. It must not make the prior month's
+  // displayed/spendable balance negative or reduce the grand balance twice.
+  const netBalance = Math.max(0, rawNetBalance)
   const total = Math.max(0, netBalance + Math.max(0, carryForward - transactionCarry) + savingWithdrawal)
-  return { currency, income, expense, saving, transactionCarry, carryForward, savingWithdrawal, netBalance, total }
+  return { currency, income, expense, saving, transactionCarry, carryForward, savingWithdrawal, rawNetBalance, netBalance, total }
 }
 
 function previousMonthString(month: string) {
@@ -2364,7 +2368,7 @@ app.get('/api/workspaces/:wsId/summary', async (c) => {
       total_saving: totalSaving,
       total_carry_forward: totalCarryForward,
       manual_saving_balance: manualSavingBalance,
-      net_balance: totalIncome - totalExpense - totalSaving + totalCarryForward,
+      net_balance: Math.max(0, totalIncome - totalExpense - totalSaving + totalCarryForward),
       total_pool_allocated: totalAllocated,
       total_pool_remaining: totalPoolRemaining,
       unallocated_income: totalIncome - totalAllocated,
