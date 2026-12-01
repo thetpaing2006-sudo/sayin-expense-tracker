@@ -4038,6 +4038,18 @@ input[type="date"]::-webkit-date-and-time-value {
       return String(tx?.category || '').trim().toLowerCase() === 'carry to next month';
     }
 
+    function isRetroSettlementCarry(tx) {
+      return String(tx?.notes || '').includes('[Sayin Retro Settlement]');
+    }
+
+    function getCarryTransferImpact(tx) {
+      if (!isCarryToNextMonth(tx) && !isCarryForwardIncome(tx)) return 0;
+      const amount = Math.max(0, Number(tx?.amount_mmk || 0));
+      const retro = isRetroSettlementCarry(tx);
+      if (isCarryToNextMonth(tx)) return retro ? amount : -amount;
+      return retro ? -amount : amount;
+    }
+
     function applyDefaultPoolForSelectedCategory() {
       const typeVal = $('txType')?.value || 'Expense';
       const catName = $('txCategory')?.value || '';
@@ -5109,8 +5121,7 @@ input[type="date"]::-webkit-date-and-time-value {
         const type = tx.entry_type;
         // Carry rows are internal transfers, not actual expense/income:
         // source month adds the carried amount back; destination month spends it.
-        if (isCarryToNextMonth(tx)) { totalCarryForward += amt; continue; }
-        if (isCarryForwardIncome(tx)) { totalCarryForward -= amt; continue; }
+        if (isCarryToNextMonth(tx) || isCarryForwardIncome(tx)) { totalCarryForward += getCarryTransferImpact(tx); continue; }
         else if (type === 'Income') totalIncome += amt;
         else if (type === 'Saving') totalSaving += getSignedSavingAmount(tx);
         else totalExpense += amt;
@@ -5210,8 +5221,7 @@ input[type="date"]::-webkit-date-and-time-value {
           if (!isWorkspaceCurrencyTransaction(tx)) continue;
           const amt = Number(tx.amount_mmk || 0);
           const type = tx.entry_type;
-          if (isCarryToNextMonth(tx)) { totalCarryForward += amt; continue; }
-          if (isCarryForwardIncome(tx)) { totalCarryForward -= amt; continue; }
+          if (isCarryToNextMonth(tx) || isCarryForwardIncome(tx)) { totalCarryForward += getCarryTransferImpact(tx); continue; }
           else if (type === 'Income') totalIncome += amt;
           else if (type === 'Saving') totalSaving += getSignedSavingAmount(tx);
           else totalExpense += amt;
@@ -6439,8 +6449,7 @@ input[type="date"]::-webkit-date-and-time-value {
         if (!Number.isFinite(amount) || amount <= 0) continue;
         if (!map.has(currency)) map.set(currency, { currency, income: 0, expense: 0, saving: 0, carryForward: 0, count: 0 });
         const row = map.get(currency);
-        if (isCarryToNextMonth(tx)) row.carryForward += amount;
-        else if (isCarryForwardIncome(tx)) row.carryForward -= amount;
+        if (isCarryToNextMonth(tx) || isCarryForwardIncome(tx)) row.carryForward += getCarryTransferImpact(tx);
         else if (tx.entry_type === 'Income') row.income += amount;
         else if (tx.entry_type === 'Saving') row.saving += getSignedSavingAmount(tx);
         else row.expense += amount;
@@ -7711,6 +7720,7 @@ input[type="date"]::-webkit-date-and-time-value {
         const poolVal = $('txPool').value;
         const txDateVal = $('txDate').value;
         const txMonth = getMonthFromDate(txDateVal);
+        const settlementMonth = state.month && txMonth && txMonth < state.month ? state.month : '';
         const { amount, currency } = getTransactionAmount();
         if (!(amount > 0)) {
           throw new Error('ပမာဏကို 0 ထက်ကြီးအောင် ဖြည့်သွင်းပါ');
@@ -7725,7 +7735,8 @@ input[type="date"]::-webkit-date-and-time-value {
           currency,
           payment_method: $('txPayment').value,
           notes: $('txNotes').value.trim(),
-          pool_id: poolVal ? Number(poolVal) : null
+          pool_id: poolVal ? Number(poolVal) : null,
+          retro_settlement_month: settlementMonth
         };
         if (payload.entry_type === 'Saving' && payload.category === 'Saving Withdrawal') {
           const targetCurrency = String(currency || state.settings?.currency || 'MMK').toUpperCase();
@@ -7800,13 +7811,14 @@ input[type="date"]::-webkit-date-and-time-value {
       const isSavingWithdrawal = type === 'saving' && category === 'saving withdrawal';
       const isCarryToNext = category === 'carry to next month';
       const isCarryFromPrevious = category === 'carry from previous month';
+      const isRetroCarry = String(row.notes || '').includes('[Sayin Retro Settlement]');
       return {
         // Carry rows are internal transfers: source is positive and the
         // destination settlement is negative.
         cashflow: isCarryToNext
-          ? amount
+          ? (isRetroCarry ? amount : -amount)
           : isCarryFromPrevious
-            ? -amount
+            ? (isRetroCarry ? -amount : amount)
             : type === 'income' || isSavingWithdrawal ? amount : type === 'expense' || type === 'saving' ? -amount : amount,
         savingBalance: type === 'saving' ? (isSavingWithdrawal ? -amount : amount) : 0,
       };
@@ -8172,8 +8184,7 @@ input[type="date"]::-webkit-date-and-time-value {
 
       function getBalanceImpact(tx) {
         const amount = Math.max(0, Number(tx?.amount_mmk || 0));
-        if (isCarryToNextMonth(tx)) return amount;
-        if (isCarryForwardIncome(tx)) return -amount;
+        if (isCarryToNextMonth(tx) || isCarryForwardIncome(tx)) return getCarryTransferImpact(tx);
         if (tx?.entry_type === 'Income') return amount;
         if (tx?.entry_type === 'Expense') return -amount;
         if (tx?.entry_type === 'Saving') return -getSignedSavingAmount(tx);
