@@ -73,8 +73,12 @@ async function hashPassword(password: string, saltHex?: string): Promise<{ hashH
   return { hashHex: toHex(bits), saltHex: toHex(saltBytes) }
 }
 
+let adminSchemaReady = false
+let adminSchemaPromise: Promise<void> | null = null
 async function ensureAdminTable(db: D1Database) {
-  await db
+  if (adminSchemaReady) return
+  if (adminSchemaPromise) return adminSchemaPromise
+  adminSchemaPromise = db
     .prepare(
       `CREATE TABLE IF NOT EXISTS admin_users (
          email TEXT PRIMARY KEY,
@@ -83,11 +87,17 @@ async function ensureAdminTable(db: D1Database) {
        )`
     )
     .run()
+    .then(() => { adminSchemaReady = true })
+    .catch((err) => { adminSchemaPromise = null; throw err })
+  return adminSchemaPromise
 }
 
 let poolSchemaReady = false
+let poolSchemaPromise: Promise<void> | null = null
 async function ensureBudgetPoolSchema(db: D1Database) {
   if (poolSchemaReady) return
+  if (poolSchemaPromise) return poolSchemaPromise
+  poolSchemaPromise = (async () => {
 
   await db
     .prepare(
@@ -203,7 +213,9 @@ async function ensureBudgetPoolSchema(db: D1Database) {
     await db.prepare(`
       UPDATE transactions
       SET currency = COALESCE((SELECT NULLIF(UPPER(ws.currency), '') FROM workspace_settings ws WHERE ws.workspace_id = transactions.workspace_id), 'MMK')
-      WHERE currency IS NULL OR currency = 'MMK'
+      WHERE (currency IS NULL OR UPPER(currency) = 'MMK')
+        AND UPPER(COALESCE((SELECT NULLIF(UPPER(ws.currency), '') FROM workspace_settings ws WHERE ws.workspace_id = transactions.workspace_id), 'MMK'))
+            <> UPPER(COALESCE(currency, 'MMK'))
     `).run()
   } catch {
     // Keep legacy rows readable if the backfill cannot run during deployment.
@@ -222,6 +234,13 @@ async function ensureBudgetPoolSchema(db: D1Database) {
   }
 
   poolSchemaReady = true
+  })()
+  try {
+    await poolSchemaPromise
+  } catch (err) {
+    poolSchemaPromise = null
+    throw err
+  }
 }
 
 async function resolveValidDefaultPoolId(db: D1Database, wsId: string, rawPoolId: unknown): Promise<number | null> {
