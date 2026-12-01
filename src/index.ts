@@ -1796,6 +1796,8 @@ app.get('/api/workspaces/:wsId/transactions', async (c) => {
   if (!(await hasWorkspaceAccess(c.env.family_expense_portal_db, wsId, user))) return c.json({ error: 'Forbidden' }, 403)
 
   await ensureBudgetPoolSchema(c.env.family_expense_portal_db)
+  await c.env.family_expense_portal_db.prepare(`UPDATE transactions SET entry_type = 'Income' WHERE workspace_id = ? AND category = 'Carry to Next Month' AND notes LIKE '[Sayin Retro Settlement]%'`).bind(wsId).run()
+  await c.env.family_expense_portal_db.prepare(`UPDATE transactions SET entry_type = 'Expense' WHERE workspace_id = ? AND category = 'Carry from Previous Month' AND notes LIKE '[Sayin Retro Settlement]%'`).bind(wsId).run()
   const month = c.req.query('month')
   let query = `
     SELECT t.*,
@@ -1834,7 +1836,7 @@ async function applyRetroactiveReconciliation(
     .prepare(
       `SELECT
          COALESCE(SUM(CASE WHEN t.entry_type = 'Income' AND LOWER(TRIM(COALESCE(t.category, ''))) <> 'carry from previous month' THEN t.amount_mmk ELSE 0 END), 0) AS total_income,
-         COALESCE(SUM(CASE WHEN t.entry_type = 'Expense' AND NOT (t.category = 'Carry to Next Month' AND COALESCE(t.notes, '') NOT LIKE '[Sayin Carry Forward]%') THEN t.amount_mmk ELSE 0 END), 0) AS total_expense,
+         COALESCE(SUM(CASE WHEN t.entry_type = 'Expense' AND LOWER(TRIM(COALESCE(t.category, ''))) NOT IN ('carry to next month', 'carry from previous month') THEN t.amount_mmk ELSE 0 END), 0) AS total_expense,
          COALESCE(SUM(CASE WHEN t.entry_type = 'Saving' THEN CASE WHEN t.category = 'Saving Withdrawal' THEN -t.amount_mmk ELSE t.amount_mmk END ELSE 0 END), 0) AS total_saving,
          COALESCE(SUM(CASE WHEN t.entry_type = 'Income' AND LOWER(TRIM(COALESCE(t.category, ''))) = 'carry from previous month'
            AND COALESCE(t.notes, '') NOT LIKE '[Sayin Retro Settlement]%' THEN t.amount_mmk ELSE 0 END), 0) AS transaction_carry
@@ -2078,17 +2080,17 @@ async function syncRetroSettlementPair(
   const sourceRow = existing.find((r) => String(r.category || '').toLowerCase() === 'carry to next month')
   const destinationRow = existing.find((r) => String(r.category || '').toLowerCase() === 'carry from previous month')
   if (sourceRow) {
-    await db.prepare(`UPDATE transactions SET tx_date = ?, member_name = ?, entry_type = 'Expense', category = 'Carry to Next Month', amount_mmk = ?, currency = ?, payment_method = 'Internal Transfer', pool_id = NULL WHERE id = ? AND workspace_id = ?`)
+    await db.prepare(`UPDATE transactions SET tx_date = ?, member_name = ?, entry_type = 'Income', category = 'Carry to Next Month', amount_mmk = ?, currency = ?, payment_method = 'Internal Transfer', pool_id = NULL WHERE id = ? AND workspace_id = ?`)
       .bind(`${retroMonth}-01`, memberName, amount, currency, sourceRow.id, wsId).run()
   } else {
-    await db.prepare(`INSERT INTO transactions (workspace_id, user_id, tx_date, member_name, entry_type, category, amount_mmk, currency, payment_method, notes, pool_id) VALUES (?, ?, ?, ?, 'Expense', 'Carry to Next Month', ?, ?, 'Internal Transfer', ?, NULL)`)
+    await db.prepare(`INSERT INTO transactions (workspace_id, user_id, tx_date, member_name, entry_type, category, amount_mmk, currency, payment_method, notes, pool_id) VALUES (?, ?, ?, ?, 'Income', 'Carry to Next Month', ?, ?, 'Internal Transfer', ?, NULL)`)
       .bind(wsId, userId, `${retroMonth}-01`, memberName, amount, currency, marker).run()
   }
   if (destinationRow) {
-    await db.prepare(`UPDATE transactions SET tx_date = ?, member_name = ?, entry_type = 'Income', category = 'Carry from Previous Month', amount_mmk = ?, currency = ?, payment_method = 'Internal Transfer', pool_id = NULL WHERE id = ? AND workspace_id = ?`)
+    await db.prepare(`UPDATE transactions SET tx_date = ?, member_name = ?, entry_type = 'Expense', category = 'Carry from Previous Month', amount_mmk = ?, currency = ?, payment_method = 'Internal Transfer', pool_id = NULL WHERE id = ? AND workspace_id = ?`)
       .bind(`${resolvedSettlementMonth}-01`, memberName, amount, currency, destinationRow.id, wsId).run()
   } else {
-    await db.prepare(`INSERT INTO transactions (workspace_id, user_id, tx_date, member_name, entry_type, category, amount_mmk, currency, payment_method, notes, pool_id) VALUES (?, ?, ?, ?, 'Income', 'Carry from Previous Month', ?, ?, 'Internal Transfer', ?, NULL)`)
+    await db.prepare(`INSERT INTO transactions (workspace_id, user_id, tx_date, member_name, entry_type, category, amount_mmk, currency, payment_method, notes, pool_id) VALUES (?, ?, ?, ?, 'Expense', 'Carry from Previous Month', ?, ?, 'Internal Transfer', ?, NULL)`)
       .bind(wsId, userId, `${resolvedSettlementMonth}-01`, memberName, amount, currency, marker).run()
   }
 }
@@ -2353,12 +2355,14 @@ app.get('/api/workspaces/:wsId/summary', async (c) => {
 
   // Run schema compatibility/backfill before any Dashboard totals are queried.
   await ensureBudgetPoolSchema(c.env.family_expense_portal_db)
+  await c.env.family_expense_portal_db.prepare(`UPDATE transactions SET entry_type = 'Income' WHERE workspace_id = ? AND category = 'Carry to Next Month' AND notes LIKE '[Sayin Retro Settlement]%'`).bind(wsId).run()
+  await c.env.family_expense_portal_db.prepare(`UPDATE transactions SET entry_type = 'Expense' WHERE workspace_id = ? AND category = 'Carry from Previous Month' AND notes LIKE '[Sayin Retro Settlement]%'`).bind(wsId).run()
 
   const totalsRow = await c.env.family_expense_portal_db
     .prepare(
       `SELECT
          COALESCE(SUM(CASE WHEN t.entry_type = 'Income' AND LOWER(TRIM(COALESCE(t.category, ''))) <> 'carry from previous month' THEN t.amount_mmk ELSE 0 END), 0) AS total_income,
-         COALESCE(SUM(CASE WHEN t.entry_type = 'Expense' AND LOWER(TRIM(COALESCE(t.category, ''))) <> 'carry to next month' THEN t.amount_mmk ELSE 0 END), 0) AS total_expense,
+         COALESCE(SUM(CASE WHEN t.entry_type = 'Expense' AND LOWER(TRIM(COALESCE(t.category, ''))) NOT IN ('carry to next month', 'carry from previous month') THEN t.amount_mmk ELSE 0 END), 0) AS total_expense,
          COALESCE(SUM(CASE WHEN t.entry_type = 'Saving' THEN CASE WHEN t.category = 'Saving Withdrawal' THEN -t.amount_mmk ELSE t.amount_mmk END ELSE 0 END), 0) AS total_saving,
          COALESCE(SUM(CASE
            WHEN LOWER(TRIM(COALESCE(t.category, ''))) = 'carry to next month'
