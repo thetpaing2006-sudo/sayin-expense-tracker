@@ -1798,6 +1798,7 @@ app.get('/api/workspaces/:wsId/transactions', async (c) => {
   await ensureBudgetPoolSchema(c.env.family_expense_portal_db)
   await c.env.family_expense_portal_db.prepare(`UPDATE transactions SET entry_type = 'Income' WHERE workspace_id = ? AND category = 'Carry to Next Month' AND notes LIKE '[Sayin Retro Settlement]%'`).bind(wsId).run()
   await c.env.family_expense_portal_db.prepare(`UPDATE transactions SET entry_type = 'Expense' WHERE workspace_id = ? AND category = 'Carry from Previous Month' AND notes LIKE '[Sayin Retro Settlement]%'`).bind(wsId).run()
+  await repairRetroSettlementPairs(c.env.family_expense_portal_db, wsId, user.id)
   const month = c.req.query('month')
   let query = `
     SELECT t.*,
@@ -2095,6 +2096,17 @@ async function syncRetroSettlementPair(
   }
 }
 
+async function repairRetroSettlementPairs(db: D1Database, wsId: string, userId: number) {
+  const rows = await db
+    .prepare(`SELECT DISTINCT notes FROM transactions WHERE workspace_id = ? AND notes LIKE '[Sayin Retro Settlement] source_id:%'`)
+    .bind(wsId)
+    .all<{ notes: string | null }>()
+  for (const row of rows.results || []) {
+    const match = String(row.notes || '').match(/^\[Sayin Retro Settlement\] source_id:(\d+)$/)
+    if (match) await syncRetroSettlementPair(db, wsId, userId, Number(match[1]))
+  }
+}
+
 app.post('/api/workspaces/:wsId/transactions', async (c) => {
   try {
     const user = c.get('user')
@@ -2357,6 +2369,7 @@ app.get('/api/workspaces/:wsId/summary', async (c) => {
   await ensureBudgetPoolSchema(c.env.family_expense_portal_db)
   await c.env.family_expense_portal_db.prepare(`UPDATE transactions SET entry_type = 'Income' WHERE workspace_id = ? AND category = 'Carry to Next Month' AND notes LIKE '[Sayin Retro Settlement]%'`).bind(wsId).run()
   await c.env.family_expense_portal_db.prepare(`UPDATE transactions SET entry_type = 'Expense' WHERE workspace_id = ? AND category = 'Carry from Previous Month' AND notes LIKE '[Sayin Retro Settlement]%'`).bind(wsId).run()
+  await repairRetroSettlementPairs(c.env.family_expense_portal_db, wsId, user.id)
 
   const totalsRow = await c.env.family_expense_portal_db
     .prepare(
