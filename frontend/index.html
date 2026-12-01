@@ -7516,8 +7516,12 @@ input[type="date"]::-webkit-date-and-time-value {
       const q = ($('adminTxSearch')?.value || '').trim().toLowerCase();
       const rows = (state.adminTransactions || []).filter((r) => !q || `${r.workspace_id || ''} ${r.pool_name || ''} ${r.member_name || ''} ${r.creator_email || ''} ${r.category || ''} ${r.notes || ''}`.toLowerCase().includes(q));
       if (!rows.length) { toast('No rows to export', 'error'); return; }
-      const headers = ['ID', 'WorkspaceID', 'Date', 'Member', 'CreatorEmail', 'Type', 'BudgetPool', 'Category', 'Amount', 'PaymentMethod', 'Notes'];
-      const csv = [headers.join(','), ...rows.map((r) => [r.id, r.workspace_id, normalizeIsoDate(r.tx_date) || r.tx_date, r.member_name, r.creator_email || '', r.entry_type, r.pool_name || '', r.category, r.amount_mmk, r.payment_method || '', r.notes || ''].map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','))].join('\n');
+      const headers = ['ID', 'WorkspaceID', 'Date', 'Member', 'CreatorEmail', 'Type', 'BudgetPool', 'Category', 'Amount (Entered)', 'Cashflow Amount', 'Saving Balance Change', 'Currency', 'PaymentMethod', 'Notes'];
+      const csv = [headers.join(','), ...rows.map((r) => {
+        const signed = getExportSignedAmounts(r);
+        return [r.id, r.workspace_id, normalizeIsoDate(r.tx_date) || r.tx_date, r.member_name, r.creator_email || '', r.entry_type, r.pool_name || '', r.category, r.amount_mmk, signed.cashflow, signed.savingBalance, getTransactionCurrency(r), r.payment_method || '', r.notes || '']
+          .map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',');
+      })].join('\n');
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' }));
       a.download = `sayin-admin-transactions-${new Date().toISOString().slice(0, 10)}.csv`;
@@ -7683,12 +7687,27 @@ input[type="date"]::-webkit-date-and-time-value {
     $('txSearch').addEventListener('input', renderTransactions);
     $('txTypeFilter').addEventListener('change', renderTransactions);
 
+    function getExportSignedAmounts(row) {
+      const amount = Math.abs(Number(row.amount_mmk || row.amount || 0));
+      const type = String(row.entry_type || '').trim().toLowerCase();
+      const category = String(row.category || '').trim().toLowerCase();
+      const isSavingWithdrawal = type === 'saving' && category === 'saving withdrawal';
+      return {
+        cashflow: type === 'income' || isSavingWithdrawal ? amount : type === 'expense' || type === 'saving' ? -amount : amount,
+        savingBalance: type === 'saving' ? (isSavingWithdrawal ? -amount : amount) : 0,
+      };
+    }
+
     $('exportCsvBtn').addEventListener('click', () => {
       const rows = getFilteredTransactions();
       if (!rows.length) { toast('No rows to export', 'error'); return; }
       const cur = String(state.settings?.currency || 'MMK').toUpperCase();
-      const headers = ['Date', 'Member', 'Type', 'BudgetPool', 'Category', 'Amount', 'Currency', 'PaymentMethod', 'Notes'];
-      const csv = [headers.join(','), ...rows.map((r) => [normalizeIsoDate(r.tx_date) || r.tx_date, r.member_name, r.entry_type, r.pool_name || '', r.category, r.amount_mmk, r.currency || r.native_currency || cur, r.payment_method || '', r.notes || ''].map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','))].join('\n');
+      const headers = ['Date', 'Member', 'Type', 'BudgetPool', 'Category', 'Amount (Entered)', 'Cashflow Amount', 'Saving Balance Change', 'Currency', 'PaymentMethod', 'Notes'];
+      const csv = [headers.join(','), ...rows.map((r) => {
+        const signed = getExportSignedAmounts(r);
+        return [normalizeIsoDate(r.tx_date) || r.tx_date, r.member_name, r.entry_type, r.pool_name || '', r.category, r.amount_mmk, signed.cashflow, signed.savingBalance, r.currency || r.native_currency || cur, r.payment_method || '', r.notes || '']
+          .map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',');
+      })].join('\n');
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' }));
       a.download = `sayin-${state.wsId}-${state.month}.csv`;
