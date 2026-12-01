@@ -2360,8 +2360,12 @@ app.get('/api/workspaces/:wsId/summary', async (c) => {
          COALESCE(SUM(CASE WHEN t.entry_type = 'Income' AND LOWER(TRIM(COALESCE(t.category, ''))) <> 'carry from previous month' THEN t.amount_mmk ELSE 0 END), 0) AS total_income,
          COALESCE(SUM(CASE WHEN t.entry_type = 'Expense' AND LOWER(TRIM(COALESCE(t.category, ''))) <> 'carry to next month' THEN t.amount_mmk ELSE 0 END), 0) AS total_expense,
          COALESCE(SUM(CASE WHEN t.entry_type = 'Saving' THEN CASE WHEN t.category = 'Saving Withdrawal' THEN -t.amount_mmk ELSE t.amount_mmk END ELSE 0 END), 0) AS total_saving,
-         COALESCE(SUM(CASE WHEN t.entry_type = 'Income' AND LOWER(TRIM(COALESCE(t.category, ''))) = 'carry from previous month'
-           THEN CASE WHEN COALESCE(t.notes, '') LIKE '[Sayin Retro Settlement]%' THEN -t.amount_mmk ELSE t.amount_mmk END ELSE 0 END), 0) AS total_carry_forward
+         COALESCE(SUM(CASE
+           WHEN LOWER(TRIM(COALESCE(t.category, ''))) = 'carry to next month'
+             THEN CASE WHEN COALESCE(t.notes, '') LIKE '[Sayin Retro Settlement]%' THEN t.amount_mmk ELSE -t.amount_mmk END
+           WHEN t.entry_type = 'Income' AND LOWER(TRIM(COALESCE(t.category, ''))) = 'carry from previous month'
+             THEN CASE WHEN COALESCE(t.notes, '') LIKE '[Sayin Retro Settlement]%' THEN -t.amount_mmk ELSE t.amount_mmk END
+           ELSE 0 END), 0) AS total_carry_forward
        FROM transactions t
        LEFT JOIN workspace_settings ws ON ws.workspace_id = t.workspace_id
        WHERE t.workspace_id = ? AND t.tx_month = ?
