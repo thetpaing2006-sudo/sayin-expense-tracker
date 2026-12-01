@@ -1192,26 +1192,12 @@ app.put('/api/workspaces/:wsId/cash-reserve', async (c) => {
        OR cash_reserve_plans.carry_forward IS NOT excluded.carry_forward
   `).bind(wsId, month, currency, savingTransfer, savingWithdrawal, carryForward).run()
 
+  await upsertAutoReserveTx(c.env.family_expense_portal_db, wsId, user.id, month, currency, savingTransfer)
+
   const reserveNote = '[Sayin Cash Reserve] Surplus moved to Saving Reserve'
   const reserveTx = await c.env.family_expense_portal_db
     .prepare(`SELECT id FROM transactions WHERE workspace_id = ? AND tx_month = ? AND entry_type = 'Saving' AND category = 'Saving Reserve' AND notes = ? LIMIT 1`)
     .bind(wsId, month, reserveNote).first<{ id: number }>()
-  if (savingTransfer > 0) {
-    if (reserveTx) {
-      await c.env.family_expense_portal_db.prepare(`
-        UPDATE transactions SET tx_date = ?, member_name = ?, amount_mmk = ?, currency = ?
-        WHERE id = ? AND workspace_id = ?
-          AND (tx_date IS NOT ? OR member_name IS NOT ? OR amount_mmk IS NOT ? OR currency IS NOT ?)
-      `).bind(`${month}-01`, user.display_name, savingTransfer, currency, reserveTx.id, wsId, `${month}-01`, user.display_name, savingTransfer, currency).run()
-    } else {
-      await c.env.family_expense_portal_db.prepare(`
-        INSERT INTO transactions (workspace_id, user_id, tx_date, member_name, entry_type, category, amount_mmk, currency, payment_method, notes, pool_id)
-        VALUES (?, ?, ?, ?, 'Saving', 'Saving Reserve', ?, ?, 'Internal Transfer', ?, NULL)
-      `).bind(wsId, user.id, `${month}-01`, user.display_name, savingTransfer, currency, reserveNote).run()
-    }
-  } else if (reserveTx) {
-    await c.env.family_expense_portal_db.prepare('DELETE FROM transactions WHERE id = ? AND workspace_id = ?').bind(reserveTx.id, wsId).run()
-  }
 
   const updatedReserveRow = await c.env.family_expense_portal_db
     .prepare(`SELECT COALESCE(SUM(saving_transfer - saving_withdrawal), 0) AS reserve_balance
@@ -1241,33 +1227,204 @@ app.get('/api/workspaces/:wsId/month-close', async (c) => {
   return c.json({ data: { month, closed: Boolean(closing), closing: closing || null, previous_month: budgetLock.previousMonth, previous_month_closed: !budgetLock.locked, snapshot } })
 })
 
+async function finalizeMonthSurplusSplit(
+  db: D1Database,
+  wsId: string,
+  userId: number,
+  month: string,
+  currency: string,
+  reserveSavingAmount: number,
+  carryToNextMonthAmount: number
+) {
+  const cur = String(currency || 'MMK').trim().toUpperCase() || 'MMK'
+  const reserveAmt = Math.max(0, Number(reserveSavingAmount || 0))
+  const carryAmt = Math.max(0, Number(carryToNextMonthAmount || 0))
+  const nextMonth = nextMonthString(month)
+
+  const existingPlan = await db
+    .prepare('SELECT saving_withdrawal FROM cash_reserve_plans WHERE workspace_id = ? AND tx_month = ?')
+    .bind(wsId, month)
+    .first<{ saving_withdrawal: number }>()
+  const withdrawal = Math.max(0, Number(existingPlan?.saving_withdrawal || 0))
+
+  // 1) Save Reserve Saving + Carry Forward into cash_reserve_plans
+  await db
+    .prepare(
+      `INSERT INTO cash_reserve_plans (workspace_id, tx_month, currency, saving_transfer, saving_withdrawal, carry_forward, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
+       ON CONFLICT(workspace_id, tx_month) DO UPDATE SET
+         currency = excluded.currency,
+         saving_transfer = excluded.saving_transfer,
+         saving_withdrawal = excluded.saving_withdrawal,
+         carry_forward = excluded.carry_forward,
+         updated_at = datetime('now')`
+    )
+    .bind(wsId, month, cur, reserveAmt, withdrawal, carryAmt)
+    .run()
+
+  // 2) Sync auto Saving Reserve transaction for current closing month
+  await upsertAutoReserveTx(db, wsId, userId, month, cur, reserveAmt)
+
+  // 3) Sync Carry to Next Month (out of closing month) & Carry from Previous Month (into nextMonth)
+  const closeCarryOutMarker = `[Sayin Month-Close Carry Out] ${month}->${nextMonth}`
+  const closeCarryInMarker = `[Sayin Month-Close Carry In] ${month}->${nextMonth}`
+  await db
+    .prepare('DELETE FROM transactions WHERE workspace_id = ? AND notes IN (?, ?)')
+    .bind(wsId, closeCarryOutMarker, closeCarryInMarker)
+    .run()
+
+  if (carryAmt > 0.000001) {
+    await db
+      .prepare(
+        `INSERT INTO transactions (workspace_id, user_id, tx_date, member_name, entry_type, category, amount_mmk, currency, payment_method, notes, pool_id)
+         VALUES (?, ?, ?, 'System', 'Expense', 'Carry to Next Month', ?, ?, 'Internal Transfer', ?, NULL)`
+      )
+      .bind(wsId, userId, `${month}-28`, carryAmt, cur, closeCarryOutMarker)
+      .run()
+
+    await db
+      .prepare(
+        `INSERT INTO transactions (workspace_id, user_id, tx_date, member_name, entry_type, category, amount_mmk, currency, payment_method, notes, pool_id)
+         VALUES (?, ?, ?, 'System', 'Income', 'Carry from Previous Month', ?, ?, 'Internal Transfer', ?, NULL)`
+      )
+      .bind(wsId, userId, `${nextMonth}-01`, carryAmt, cur, closeCarryInMarker)
+      .run()
+  }
+
+  // 4) Update month_closings record if already exists
+  await db
+    .prepare('UPDATE month_closings SET next_month_surplus = ? WHERE workspace_id = ? AND tx_month = ?')
+    .bind(carryAmt, wsId, month)
+    .run()
+}
+
 app.post('/api/workspaces/:wsId/month-close', async (c) => {
   const user = c.get('user')
   const wsId = String(c.req.param('wsId') || '').trim()
-  if (!wsId || !(await hasWorkspaceAccess(c.env.family_expense_portal_db, wsId, user))) return c.json({ error: 'Forbidden' }, 403)
+  if (!wsId || !(await hasWorkspaceAccess(c.env.family_expense_portal_db, wsId, user))) {
+    return c.json({ error: 'Forbidden' }, 403)
+  }
+
   await ensureBudgetPoolSchema(c.env.family_expense_portal_db)
   const body = await c.req.json().catch(() => ({}))
   const month = String(body.month || '').trim()
-  if (!/^\d{4}-\d{2}$/.test(month)) return c.json({ error: 'Valid month is required' }, 400)
+  if (!/^\d{4}-\d{2}$/.test(month)) {
+    return c.json({ error: 'Valid month (YYYY-MM) is required' }, 400)
+  }
+
   const db = c.env.family_expense_portal_db
-  const existing = await db.prepare('SELECT * FROM month_closings WHERE workspace_id = ? AND tx_month = ?').bind(wsId, month).first()
+  const existing = await db
+    .prepare('SELECT * FROM month_closings WHERE workspace_id = ? AND tx_month = ?')
+    .bind(wsId, month)
+    .first()
+
   if (existing) {
     const snapshot = await getMonthCloseSnapshot(db, wsId, month)
     return c.json({ success: true, already_closed: true, data: { month, snapshot, closing: existing } })
   }
-  const snapshot = await getMonthCloseSnapshot(db, wsId, month)
-  if (snapshot.splitRemaining > 0.000001) {
-    return c.json({ error: `Surplus split is incomplete. ${snapshot.splitRemaining} remains unallocated.` }, 400)
+
+  const preSnapshot = await getMonthCloseSnapshot(db, wsId, month)
+
+  const hasReserveInput = body.reserve_saving !== undefined || body.saving_transfer !== undefined
+  const hasCarryInput = body.carry_forward !== undefined || body.next_month_surplus !== undefined
+
+  const reserveSaving = hasReserveInput
+    ? Number(body.reserve_saving ?? body.saving_transfer ?? 0)
+    : preSnapshot.reserveDeposit
+
+  const carryForward = hasCarryInput
+    ? Number(body.carry_forward ?? body.next_month_surplus ?? 0)
+    : preSnapshot.plannedCarryForward
+
+  if (!Number.isFinite(reserveSaving) || reserveSaving < 0 || !Number.isFinite(carryForward) || carryForward < 0) {
+    return c.json({ error: 'reserve_saving and carry_forward must be non-negative numbers' }, 400)
   }
+
+  const totalSplit = reserveSaving + carryForward
+  if (totalSplit > preSnapshot.currentSurplus + 0.000001) {
+    return c.json(
+      {
+        error: `Reserve Saving (${reserveSaving}) + Carry Forward (${carryForward}) exceeds available surplus (${preSnapshot.currentSurplus} ${preSnapshot.currency}).`,
+        code: 'SURPLUS_SPLIT_EXCEEDED',
+        current_surplus: preSnapshot.currentSurplus,
+      },
+      400
+    )
+  }
+
+  const unallocatedSurplus = Math.max(0, preSnapshot.currentSurplus - totalSplit)
+  if (body.require_full_split !== false && unallocatedSurplus > 0.000001) {
+    return c.json(
+      {
+        error: `Surplus split is incomplete. ${unallocatedSurplus} ${preSnapshot.currency} remains unallocated between Reserve Saving and Carry Forward.`,
+        code: 'SURPLUS_SPLIT_INCOMPLETE',
+        remaining_unallocated: unallocatedSurplus,
+      },
+      400
+    )
+  }
+
+  await finalizeMonthSurplusSplit(
+    db,
+    wsId,
+    user.id,
+    month,
+    preSnapshot.currency,
+    reserveSaving,
+    carryForward
+  )
+
+  const finalSnapshot = await getMonthCloseSnapshot(db, wsId, month)
   const nextMonth = nextMonthString(month)
-  await db.prepare(`INSERT INTO month_closings (workspace_id, tx_month, currency, total_income, approved_reserve_withdrawal, total_pool_allocation, total_pool_spent, pool_balance, next_month_surplus, closed_by)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-    .bind(wsId, month, snapshot.currency, snapshot.totalIncome, snapshot.approvedReserveWithdrawal, snapshot.totalPoolAllocation, snapshot.totalPoolSpent, snapshot.poolBalance, snapshot.nextMonthSurplus, user.id).run()
-  await db.prepare(`INSERT INTO cash_reserve_plans (workspace_id, tx_month, currency, saving_transfer, saving_withdrawal, carry_forward, updated_at)
-                    VALUES (?, ?, ?, 0, 0, ?, datetime('now'))
-                    ON CONFLICT(workspace_id, tx_month) DO UPDATE SET carry_forward = excluded.carry_forward, updated_at = datetime('now')`)
-    .bind(wsId, nextMonth, snapshot.currency, snapshot.nextMonthSurplus).run()
-  return c.json({ success: true, already_closed: false, data: { month, next_month: nextMonth, snapshot } })
+
+  await db
+    .prepare(
+      `INSERT INTO month_closings (
+         workspace_id, tx_month, currency, total_income, approved_reserve_withdrawal,
+         total_pool_allocation, total_pool_spent, pool_balance, next_month_surplus, closed_by
+       )
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .bind(
+      wsId,
+      month,
+      finalSnapshot.currency,
+      finalSnapshot.totalIncome,
+      finalSnapshot.approvedReserveWithdrawal,
+      finalSnapshot.totalPoolAllocation,
+      finalSnapshot.totalPoolSpent,
+      finalSnapshot.poolBalance,
+      carryForward,
+      user.id
+    )
+    .run()
+
+  await db
+    .prepare(
+      `INSERT INTO cash_reserve_plans (workspace_id, tx_month, currency, saving_transfer, saving_withdrawal, carry_forward, updated_at)
+       VALUES (?, ?, ?, 0, 0, 0, datetime('now'))
+       ON CONFLICT(workspace_id, tx_month) DO NOTHING`
+    )
+    .bind(wsId, nextMonth, finalSnapshot.currency)
+    .run()
+
+  const closingRecord = await db
+    .prepare('SELECT * FROM month_closings WHERE workspace_id = ? AND tx_month = ?')
+    .bind(wsId, month)
+    .first()
+
+  return c.json({
+    success: true,
+    already_closed: false,
+    data: {
+      month,
+      next_month: nextMonth,
+      reserve_saving: reserveSaving,
+      carry_forward: carryForward,
+      snapshot: finalSnapshot,
+      closing: closingRecord,
+    },
+  })
 })
 
 app.delete('/api/workspaces/:wsId/month-close', async (c) => {
@@ -1281,8 +1438,11 @@ app.delete('/api/workspaces/:wsId/month-close', async (c) => {
   const closing = await db.prepare('SELECT next_month_surplus FROM month_closings WHERE workspace_id = ? AND tx_month = ?').bind(wsId, month).first<{ next_month_surplus: number }>()
   if (!closing) return c.json({ success: true, reopened: false })
   const nextMonth = nextMonthString(month)
+  const closeCarryOutMarker = `[Sayin Month-Close Carry Out] ${month}->${nextMonth}`
+  const closeCarryInMarker = `[Sayin Month-Close Carry In] ${month}->${nextMonth}`
   await db.prepare('DELETE FROM month_closings WHERE workspace_id = ? AND tx_month = ?').bind(wsId, month).run()
-  await db.prepare('UPDATE cash_reserve_plans SET carry_forward = 0, updated_at = datetime(\'now\') WHERE workspace_id = ? AND tx_month = ? AND carry_forward = ?').bind(wsId, nextMonth, Number(closing.next_month_surplus || 0)).run()
+  await db.prepare('DELETE FROM transactions WHERE workspace_id = ? AND notes IN (?, ?)').bind(wsId, closeCarryOutMarker, closeCarryInMarker).run()
+  await db.prepare("UPDATE cash_reserve_plans SET carry_forward = 0, updated_at = datetime('now') WHERE workspace_id = ? AND tx_month = ? AND carry_forward = ?").bind(wsId, nextMonth, Number(closing.next_month_surplus || 0)).run()
   return c.json({ success: true, reopened: true, month, next_month: nextMonth })
 })
 
@@ -1841,8 +2001,6 @@ async function setAutoCarryForwardTx(
   cur: string,
   signedCarryAmount: number
 ) {
-  // signedCarryAmount > 0 => surplus carried from fromMonth to toMonth
-  // signedCarryAmount < 0 => deficit carried from fromMonth to toMonth
   const outMarker = `[Sayin Auto Carry Out] ${fromMonth}->${toMonth}`
   const inMarker = `[Sayin Auto Carry In] ${fromMonth}->${toMonth}`
 
@@ -1854,7 +2012,6 @@ async function setAutoCarryForwardTx(
 
   const absAmt = Math.abs(signedCarryAmount)
   if (signedCarryAmount > 0) {
-    // Surplus from fromMonth into toMonth
     await db
       .prepare(
         `INSERT INTO transactions (workspace_id, user_id, tx_date, member_name, entry_type, category, amount_mmk, currency, payment_method, notes, pool_id)
@@ -1871,7 +2028,6 @@ async function setAutoCarryForwardTx(
       .bind(wsId, userId, `${toMonth}-01`, absAmt, cur, inMarker)
       .run()
   } else {
-    // Deficit from fromMonth into toMonth (reduces toMonth balance by absAmt)
     await db
       .prepare(
         `INSERT INTO transactions (workspace_id, user_id, tx_date, member_name, entry_type, category, amount_mmk, currency, payment_method, notes, pool_id)
@@ -1882,15 +2038,6 @@ async function setAutoCarryForwardTx(
   }
 }
 
-/**
- * Propagates month-end settlement & retro transaction effects:
- * - For past months (m < currentMonth):
- *   * If net > 0: sweeps surplus to Saving Reserve (`saving_transfer`) so past month balance settles to 0.
- *   * If net < 0: checks Reserve Saving (`saving_transfer`). If enough, covers deficit from Reserve so past month balance is 0.
- *     If Reserve is not enough, uses available Reserve and carries remaining deficit to next month.
- * - For current month (m === currentMonth):
- *   * Receives any carry-over (+/-) from previous month so current balance reflects the exact (+/-) impact.
- */
 async function propagateRetroChanges(
   db: D1Database,
   wsId: string,
@@ -1902,7 +2049,6 @@ async function propagateRetroChanges(
   const cur = String(currency || 'MMK').trim().toUpperCase() || 'MMK'
   const currentMonth = new Date().toISOString().slice(0, 7)
 
-  // Determine the last month to walk (at least currentMonth, or startMonth if startMonth > currentMonth)
   const maxRow = await db
     .prepare('SELECT MAX(tx_month) AS max_m FROM transactions WHERE workspace_id = ?')
     .bind(wsId)
@@ -1913,7 +2059,6 @@ async function propagateRetroChanges(
     endMonth = maxRow.max_m
   }
 
-  // Carry coming into startMonth from month immediately prior to startMonth
   const prevMonth = previousMonthString(startMonth)
   const prevPlan = await db
     .prepare('SELECT carry_forward FROM cash_reserve_plans WHERE workspace_id = ? AND tx_month = ?')
@@ -1928,7 +2073,6 @@ async function propagateRetroChanges(
     const isPastMonth = cursorMonth < currentMonth
     const nextMonth = nextMonthString(cursorMonth)
 
-    // Exclude auto-generated carry/reserve transactions from base calculation so we compute cleanly
     const totals = await db
       .prepare(
         `SELECT
@@ -1936,10 +2080,11 @@ async function propagateRetroChanges(
              WHEN t.entry_type = 'Income'
               AND LOWER(TRIM(COALESCE(t.category, ''))) <> 'carry from previous month'
               AND COALESCE(t.notes, '') NOT LIKE '[Sayin Auto Carry %'
+              AND COALESCE(t.notes, '') NOT LIKE '[Sayin Month-Close Carry %'
              THEN t.amount_mmk ELSE 0 END), 0) AS base_income,
            COALESCE(SUM(CASE
              WHEN t.entry_type = 'Expense'
-              AND NOT (t.category = 'Carry to Next Month' AND COALESCE(t.notes, '') LIKE '[Sayin Auto Carry %')
+              AND NOT (t.category = 'Carry to Next Month' AND (COALESCE(t.notes, '') LIKE '[Sayin Auto Carry %' OR COALESCE(t.notes, '') LIKE '[Sayin Month-Close Carry %'))
              THEN t.amount_mmk ELSE 0 END), 0) AS base_expense,
            COALESCE(SUM(CASE
              WHEN t.entry_type = 'Saving'
@@ -1965,29 +2110,23 @@ async function propagateRetroChanges(
     const withdrawal = Math.max(0, Number(planRow?.saving_withdrawal || 0))
     let reserveSaving = Math.max(0, Number(planRow?.saving_transfer || 0))
 
-    // Apply incoming carry from previous month into current cursorMonth
-    await setAutoCarryForwardTx(db, wsId, userId, prevMonth, cursorMonth, cur, incomingSignedCarry)
-    const carryInAdjustment = incomingSignedCarry // + means added to income/balance, - means subtracted from balance
+    await setAutoCarryForwardTx(db, wsId, userId, previousMonthString(cursorMonth), cursorMonth, cur, incomingSignedCarry)
+    const carryInAdjustment = incomingSignedCarry
 
-    // Raw net of cursorMonth before sweeping to reserve or carrying out
     const rawNet = baseInc - baseExp - manualSav + withdrawal + carryInAdjustment
 
     let outgoingSignedCarry = 0
 
     if (isPastMonth) {
-      // Past month balance must settle to 0
       if (rawNet > 0.000001) {
-        // Surplus in past month -> move to Reserve Saving so past month balance becomes 0
         reserveSaving += rawNet
         outgoingSignedCarry = 0
       } else if (rawNet < -0.000001) {
-        // Deficit in past month -> check Reserve Saving first
         const deficit = Math.abs(rawNet)
         if (reserveSaving >= deficit) {
           reserveSaving -= deficit
           outgoingSignedCarry = 0
         } else {
-          // Reserve not enough -> consume available reserve and carry remaining deficit to next month
           const remainingDeficit = deficit - reserveSaving
           reserveSaving = 0
           outgoingSignedCarry = -remainingDeficit
@@ -2017,7 +2156,6 @@ async function propagateRetroChanges(
         .bind(Math.max(0, outgoingSignedCarry), wsId, cursorMonth)
         .run()
     } else {
-      // Current or future month: keep reserve_transfer as planned and reflect any carried-over balance (+/-)
       await db
         .prepare(
           `INSERT INTO cash_reserve_plans (workspace_id, tx_month, currency, saving_transfer, saving_withdrawal, carry_forward, updated_at)
@@ -2041,7 +2179,7 @@ async function syncCarryForwardPair(db: D1Database, wsId: string, userId: number
   const source = await db.prepare('SELECT * FROM transactions WHERE id = ? AND workspace_id = ?').bind(sourceId, wsId).first<any>()
   const marker = `[Sayin Carry Forward] source_id:${sourceId}`
   const pair = await db.prepare('SELECT id FROM transactions WHERE workspace_id = ? AND notes = ?').bind(wsId, marker).first<{ id: number }>()
-  const isSource = source && source.entry_type === 'Expense' && source.category === 'Carry to Next Month' && !String(source.notes || '').startsWith('[Sayin Carry Forward]') && !String(source.notes || '').startsWith('[Sayin Auto Carry')
+  const isSource = source && source.entry_type === 'Expense' && source.category === 'Carry to Next Month' && !String(source.notes || '').startsWith('[Sayin Carry Forward]') && !String(source.notes || '').startsWith('[Sayin Auto Carry') && !String(source.notes || '').startsWith('[Sayin Month-Close Carry')
   if (!isSource) {
     if (pair?.id) await db.prepare('DELETE FROM transactions WHERE id = ? AND workspace_id = ?').bind(pair.id, wsId).run()
     return
