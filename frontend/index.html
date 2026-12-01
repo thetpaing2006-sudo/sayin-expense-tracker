@@ -2856,6 +2856,25 @@ input[type="date"]::-webkit-date-and-time-value {
         </div>
       </div>
 
+      <div id="receiptPreviewBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="receiptPreviewTitle">
+        <div class="modal-dialog" style="max-width: 900px;">
+          <div class="modal-header">
+            <div>
+              <h2 id="receiptPreviewTitle" style="margin: 0;">Receipt Preview</h2>
+              <div class="muted" id="receiptPreviewHint">Receipt ကို ကြည့်ပြီး ဖိုင်အသစ်တင်နိုင်ပါတယ်</div>
+            </div>
+            <button type="button" class="small" id="closeReceiptPreviewBtn">✕ Close</button>
+          </div>
+          <div id="receiptPreviewContent" style="min-height: 180px;display:flex;align-items:center;justify-content:center;margin-bottom:14px;"></div>
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:9px;">
+            <input type="file" id="receiptPreviewFile" accept="image/*,application/pdf" style="flex:1 1 260px;" />
+            <button type="button" class="primary" id="saveReceiptPreviewBtn">Save Receipt</button>
+            <button type="button" id="editReceiptTransactionBtn">Edit Transaction</button>
+          </div>
+          <div class="muted" style="margin-top:8px;">ဖိုင်အသစ်ရွေးပြီး Save Receipt နှိပ်ပါ။ Receipt မပါသေးသော transaction တွေမှာလည်း ဒီနေရာကနေ ပြန်ထည့်နိုင်ပါတယ်။</div>
+        </div>
+      </div>
+
       <!-- Modal for Editing Category & Default Pool Binding -->
       <div id="catModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="catModalTitle">
         <div class="modal-dialog" style="max-width: 480px;">
@@ -3677,7 +3696,7 @@ input[type="date"]::-webkit-date-and-time-value {
         if ($('currentReceiptText')) $('currentReceiptText').textContent = currentReceiptKey ? 'Current receipt attached' : 'No receipt attached';
         if ($('removeCurrentReceipt')) $('removeCurrentReceipt').checked = false;
         if ($('viewCurrentReceiptBtn')) {
-          $('viewCurrentReceiptBtn').onclick = currentReceiptKey ? () => openReceipt(currentReceiptKey) : null;
+          $('viewCurrentReceiptBtn').onclick = () => openReceipt(currentReceiptKey, editRow.id);
           $('viewCurrentReceiptBtn').disabled = !currentReceiptKey;
         }
         $('receiptInputWrap').classList.remove('hidden');
@@ -3721,7 +3740,11 @@ input[type="date"]::-webkit-date-and-time-value {
     $('closeTxModalBtn')?.addEventListener('click', () => closeTxModal(true));
     $('txCancelEditBtn')?.addEventListener('click', () => closeTxModal(true));
     $('txModalBackdrop')?.addEventListener('click', (e) => { if (e.target === $('txModalBackdrop')) closeTxModal(true); });
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeTxModal(true); });
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      if (!$('receiptPreviewBackdrop')?.classList.contains('hidden')) closeReceiptPreview();
+      else closeTxModal(true);
+    });
 
     function renderHomeSummary() {
       const cur = state.settings?.currency || 'MMK';
@@ -6789,8 +6812,26 @@ input[type="date"]::-webkit-date-and-time-value {
     }
     bindTransactionFilterEvents();
 
-    async function openReceipt(key) {
-      let url = '';
+    let receiptPreviewTxId = null;
+    let receiptPreviewObjectUrl = '';
+
+    function closeReceiptPreview() {
+      $('receiptPreviewBackdrop')?.classList.add('hidden');
+      if (receiptPreviewObjectUrl) URL.revokeObjectURL(receiptPreviewObjectUrl);
+      receiptPreviewObjectUrl = '';
+      receiptPreviewTxId = null;
+      if ($('receiptPreviewContent')) $('receiptPreviewContent').innerHTML = '';
+      if ($('receiptPreviewFile')) $('receiptPreviewFile').value = '';
+    }
+
+    async function openReceipt(key, txId = null) {
+      receiptPreviewTxId = txId ? Number(txId) : null;
+      $('receiptPreviewBackdrop')?.classList.remove('hidden');
+      $('receiptPreviewFile').value = '';
+      $('receiptPreviewContent').innerHTML = key
+        ? '<div class="muted">Loading receipt...</div>'
+        : '<div class="muted">ဒီ transaction မှာ Receipt မပါသေးပါ။ အောက်မှာ ဖိုင်ရွေးပြီး Save Receipt နှိပ်ပါ။</div>';
+      if (!key) return;
       try {
         const res = await fetch(getApiUrl(`/api/receipts/${encodeURIComponent(key)}`), { headers: { Authorization: `Bearer ${state.token}` } });
         if (!res.ok) {
@@ -6798,20 +6839,43 @@ input[type="date"]::-webkit-date-and-time-value {
           throw new Error(detail.error || `Receipt fetch failed (${res.status})`);
         }
         const blob = await res.blob();
-        url = URL.createObjectURL(blob);
-        const win = window.open(url, '_blank', 'noopener');
-        if (!win) {
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = String(key).split('/').pop() || 'receipt';
-          a.click();
+        receiptPreviewObjectUrl = URL.createObjectURL(blob);
+        const content = $('receiptPreviewContent');
+        if (blob.type === 'application/pdf' || String(key).toLowerCase().endsWith('.pdf')) {
+          content.innerHTML = `<iframe title="Receipt PDF" src="${receiptPreviewObjectUrl}" style="width:100%;height:62vh;border:1px solid var(--border);border-radius:10px;background:#fff;"></iframe>`;
+        } else {
+          content.innerHTML = `<img alt="Receipt preview" src="${receiptPreviewObjectUrl}" style="display:block;max-width:100%;max-height:62vh;object-fit:contain;border-radius:10px;" />`;
         }
-        setTimeout(() => { if (url) URL.revokeObjectURL(url); }, 60000);
       } catch (err) {
-        if (url) URL.revokeObjectURL(url);
+        $('receiptPreviewContent').innerHTML = '<div class="muted">လက်ရှိ Receipt ကို မဖွင့်နိုင်ပါ။ ဖိုင်အသစ်ရွေးပြီး Save Receipt လုပ်နိုင်ပါတယ်။</div>';
         toast(err.message, 'error');
       }
     }
+
+    $('closeReceiptPreviewBtn')?.addEventListener('click', closeReceiptPreview);
+    $('receiptPreviewBackdrop')?.addEventListener('click', (e) => { if (e.target === $('receiptPreviewBackdrop')) closeReceiptPreview(); });
+    $('saveReceiptPreviewBtn')?.addEventListener('click', async () => {
+      const file = $('receiptPreviewFile')?.files?.[0];
+      if (!receiptPreviewTxId) { toast('Transaction မတွေ့ပါ', 'error'); return; }
+      if (!file) { toast('Receipt file ရွေးပေးပါ', 'error'); return; }
+      const btn = $('saveReceiptPreviewBtn');
+      btn.disabled = true;
+      try {
+        const fd = new FormData();
+        fd.append('receipt', file);
+        await apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/transactions/${receiptPreviewTxId}`, { method: 'PATCH', body: fd });
+        toast('Receipt saved', 'success');
+        closeReceiptPreview();
+        await loadWorkspaceDetails();
+      } catch (err) { toast(err.message, 'error'); }
+      finally { btn.disabled = false; }
+    });
+    $('editReceiptTransactionBtn')?.addEventListener('click', () => {
+      const row = (state.transactions || []).find((tx) => Number(tx.id) === Number(receiptPreviewTxId));
+      closeReceiptPreview();
+      if (row) openTxModal(row);
+      else toast('Transaction မတွေ့ပါ', 'error');
+    });
 
     function updateBulkDeleteUi() {
       const btn = $('deleteSelectedTxBtn');
@@ -7056,7 +7120,7 @@ input[type="date"]::-webkit-date-and-time-value {
                   <td class="tx-edit-cell"><input type="number" step="any" min="0.01" id="inTxAmt_${rowId}" class="inline-tx-input amt-in" value="${escapeHtml(r.amount_mmk)}" /></td>
                   <td class="tx-edit-cell"><select id="inTxPay_${rowId}" class="inline-tx-input">${buildInlineOptions(payments, r.payment_method || 'Cash', 'Cash')}</select></td>
                   <td class="tx-edit-cell"><input type="text" id="inTxNote_${rowId}" class="inline-tx-input" value="${escapeHtml(r.notes || '')}" placeholder="Notes" /></td>
-                  <td>${r.receipt_key ? `<button type="button" class="small view-receipt-btn" data-receipt-key="${escapeHtml(r.receipt_key)}">View</button>` : '-'}</td>
+                  <td><button type="button" class="small view-receipt-btn" data-tx-id="${rowId}" data-receipt-key="${escapeHtml(r.receipt_key || '')}">${r.receipt_key ? 'View' : 'Add Receipt'}</button></td>
                   <td><button type="button" class="small danger" onclick="deleteTx(${rowId})">Delete</button></td>
                 </tr>
               `;
@@ -7075,7 +7139,7 @@ input[type="date"]::-webkit-date-and-time-value {
                 </td>
                 <td>${escapeHtml(r.payment_method || '-')}</td>
                 <td>${escapeHtml(r.notes || '-')}</td>
-                <td>${r.receipt_key ? `<button type="button" class="small view-receipt-btn" data-receipt-key="${escapeHtml(r.receipt_key)}">View</button>` : '-'}</td>
+                <td><button type="button" class="small view-receipt-btn" data-tx-id="${rowId}" data-receipt-key="${escapeHtml(r.receipt_key || '')}">${r.receipt_key ? 'View' : 'Add Receipt'}</button></td>
                 <td><button type="button" class="small danger" onclick="deleteTx(${rowId})">Delete</button></td>
               </tr>
             `;
@@ -7085,7 +7149,7 @@ input[type="date"]::-webkit-date-and-time-value {
       tbody.onclick = (e) => {
         const btn = e.target.closest('.view-receipt-btn[data-receipt-key]');
         if (!btn) return;
-        openReceipt(btn.dataset.receiptKey);
+        openReceipt(btn.dataset.receiptKey || '', btn.dataset.txId);
       };
       updateBulkDeleteUi();
     }
