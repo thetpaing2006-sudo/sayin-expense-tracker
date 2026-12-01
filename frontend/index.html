@@ -2836,6 +2836,13 @@ input[type="date"]::-webkit-date-and-time-value {
               <div id="receiptInputWrap">
                 <label for="txReceipt">Receipt Image / PDF</label>
                 <input type="file" id="txReceipt" accept="image/*,application/pdf" />
+                <div id="currentReceiptWrap" class="muted hidden" style="margin-top: 6px;">
+                  <span id="currentReceiptText">Current receipt attached</span>
+                  <button type="button" class="small link-btn" id="viewCurrentReceiptBtn">View</button>
+                  <label style="display:inline-flex;align-items:center;gap:5px;margin:0 0 0 8px;color:var(--expense);">
+                    <input type="checkbox" id="removeCurrentReceipt" style="width:auto;" /> Remove
+                  </label>
+                </div>
               </div>
             </div>
 
@@ -3663,7 +3670,17 @@ input[type="date"]::-webkit-date-and-time-value {
         if ($('txBasePreviewHint')) $('txBasePreviewHint').textContent = `Entered amount ကို ဒီ currency နဲ့ပဲ သိမ်းမည်`;
         $('txPayment').value = editRow.payment_method || (state.settings?.payment_methods?.[0] || 'Cash');
         $('txNotes').value = editRow.notes || '';
-        $('receiptInputWrap').classList.add('hidden');
+        $('txReceipt').value = '';
+        const currentReceiptWrap = $('currentReceiptWrap');
+        const currentReceiptKey = String(editRow.receipt_key || '');
+        currentReceiptWrap?.classList.toggle('hidden', !currentReceiptKey);
+        if ($('currentReceiptText')) $('currentReceiptText').textContent = currentReceiptKey ? 'Current receipt attached' : 'No receipt attached';
+        if ($('removeCurrentReceipt')) $('removeCurrentReceipt').checked = false;
+        if ($('viewCurrentReceiptBtn')) {
+          $('viewCurrentReceiptBtn').onclick = currentReceiptKey ? () => openReceipt(currentReceiptKey) : null;
+          $('viewCurrentReceiptBtn').disabled = !currentReceiptKey;
+        }
+        $('receiptInputWrap').classList.remove('hidden');
         $('txSubmitBtn').textContent = 'Update Transaction';
       } else {
         $('editingTxId').value = '';
@@ -3679,6 +3696,9 @@ input[type="date"]::-webkit-date-and-time-value {
         if ($('txBasePreviewHint')) $('txBasePreviewHint').textContent = `Entered amount ကို ဒီ currency နဲ့ပဲ သိမ်းမည်`;
         $('txNotes').value = '';
         $('txReceipt').value = '';
+        $('currentReceiptWrap')?.classList.add('hidden');
+        if ($('removeCurrentReceipt')) $('removeCurrentReceipt').checked = false;
+        if ($('viewCurrentReceiptBtn')) { $('viewCurrentReceiptBtn').onclick = null; $('viewCurrentReceiptBtn').disabled = true; }
         $('receiptInputWrap').classList.remove('hidden');
         $('txSubmitBtn').textContent = 'Save Transaction';
       }
@@ -7543,7 +7563,17 @@ input[type="date"]::-webkit-date-and-time-value {
         }
 
         if (editId) {
-          await apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/transactions/${editId}`, { method: 'PATCH', body: JSON.stringify(payload) });
+          const file = $('txReceipt')?.files?.[0];
+          const removeReceipt = Boolean($('removeCurrentReceipt')?.checked);
+          if (file || removeReceipt) {
+            const fd = new FormData();
+            Object.entries(payload).forEach(([k, v]) => { if (v !== null && v !== undefined) fd.append(k, String(v)); });
+            if (file) fd.append('receipt', file);
+            if (removeReceipt) fd.append('remove_receipt', 'true');
+            await apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/transactions/${editId}`, { method: 'PATCH', body: fd });
+          } else {
+            await apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/transactions/${editId}`, { method: 'PATCH', body: JSON.stringify(payload) });
+          }
           toast('Transaction updated', 'success');
         } else {
           const file = $('txReceipt').files[0];
