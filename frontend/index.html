@@ -2438,6 +2438,7 @@ input[type="date"]::-webkit-date-and-time-value {
                     <button type="button" class="small" id="moveAllToSavingBtn" style="min-width:170px;">Move All to Saving Reserve</button>
                     <button type="button" class="small primary" id="saveCashPlanBtn">Save Surplus Plan</button>
                     <button type="button" class="small" id="previewMonthCloseBtn">Preview Month Close</button>
+                    <button type="button" class="small primary" id="openMonthCloseSplitModalBtn">Month Close — Surplus Split</button>
                     <button type="button" class="small primary" id="closeMonthBtn">Close Month & Carry Forward</button>
                     <button type="button" class="small hidden" id="reopenMonthBtn">Reopen Month</button>
                   </div>
@@ -2906,6 +2907,52 @@ input[type="date"]::-webkit-date-and-time-value {
           <span id="ciListTotal" style="color:var(--text);"></span>
         </div>
         <div id="ciDataList" class="ci-data-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Month-Close Surplus Split Modal Backdrop & Panel -->
+  <div id="monthCloseModalBackdrop" style="display:none;position:fixed;inset:0;background:rgba(2,6,23,0.72);backdrop-filter:blur(4px);z-index:2500;align-items:center;justify-content:center;padding:16px;">
+    <div id="monthCloseModal" style="width:100%;max-width:480px;padding:20px;border-radius:12px;background:#111827;color:#f9fafb;font-family:sans-serif;border:1px solid #374151;box-shadow:0 24px 60px rgba(0,0,0,0.6);">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;">
+        <h3 style="margin:0;">Month Close — Surplus Split (<span id="mcMonthLabel">2026-11</span>)</h3>
+        <button id="mcCloseXBtn" type="button" aria-label="Close"
+          style="background:#1f2937;color:#f9fafb;border:1px solid #374151;border-radius:6px;padding:4px 9px;cursor:pointer;font-size:13px;">✕</button>
+      </div>
+
+      <div style="margin-bottom:12px;padding:10px;border-radius:8px;background:#1f2937;">
+        <div>Available Surplus: <strong id="mcSurplusText">0</strong> <span id="mcCurrencyText">MMK</span></div>
+        <div>Remaining to Allocate: <strong id="mcRemainingText">0</strong></div>
+      </div>
+
+      <div style="margin-bottom:12px;">
+        <label for="mcReserveInput" style="display:block;margin-bottom:4px;">Reserve Saving (ရေရှည်စုငွေ)</label>
+        <input id="mcReserveInput" type="number" min="0" step="any" value="0"
+          style="width:100%;padding:8px;border-radius:6px;border:1px solid #374151;background:#0f172a;color:#fff;" />
+      </div>
+
+      <div style="margin-bottom:12px;">
+        <label for="mcCarryInput" style="display:block;margin-bottom:4px;">Carry to Next Month (နောက်လသို့ ပို့ငွေ)</label>
+        <input id="mcCarryInput" type="number" min="0" step="any" value="0"
+          style="width:100%;padding:8px;border-radius:6px;border:1px solid #374151;background:#0f172a;color:#fff;" />
+      </div>
+
+      <label style="display:flex;align-items:center;gap:8px;margin-bottom:14px;font-size:14px;">
+        <input id="mcAutoBalance" type="checkbox" checked />
+        <span>Reserve Saving ပြောင်းရင် Carry Forward ကို အလိုအလျောက် ညှိမယ်</span>
+      </label>
+
+      <div id="mcErrorText" style="color:#f87171;font-size:13px;margin-bottom:12px;min-height:18px;"></div>
+
+      <div style="display:flex;gap:10px;justify-content:flex-end;">
+        <button id="mcCancelBtn" type="button"
+          style="padding:9px 14px;border-radius:8px;border:1px solid #374151;background:#1f2937;color:#f9fafb;font-weight:600;cursor:pointer;">
+          Cancel
+        </button>
+        <button id="mcConfirmBtn" type="button"
+          style="padding:9px 16px;border-radius:8px;border:none;background:#7c3aed;color:#fff;font-weight:600;cursor:pointer;">
+          Confirm Month Close
+        </button>
       </div>
     </div>
   </div>
@@ -4384,6 +4431,140 @@ input[type="date"]::-webkit-date-and-time-value {
     }
 
     $('previewMonthCloseBtn')?.addEventListener('click', () => refreshMonthCloseStatus(true));
+    function initMonthCloseUI({ apiBase, wsId, token, month, snapshot, onSuccess }) {
+      const surplus = Math.max(0, Number(snapshot?.currentSurplus || 0));
+      const currency = snapshot?.currency || 'MMK';
+      const initReserve = Math.min(surplus, Math.max(0, Number(snapshot?.reserveDeposit || 0)));
+      const initCarry = Math.min(Math.max(0, surplus - initReserve), Math.max(0, Number(snapshot?.plannedCarryForward || 0)));
+
+      const monthEl = document.getElementById('mcMonthLabel');
+      const surplusEl = document.getElementById('mcSurplusText');
+      const currencyEl = document.getElementById('mcCurrencyText');
+      const remainingEl = document.getElementById('mcRemainingText');
+      const reserveEl = document.getElementById('mcReserveInput');
+      const carryEl = document.getElementById('mcCarryInput');
+      const autoBalEl = document.getElementById('mcAutoBalance');
+      const errEl = document.getElementById('mcErrorText');
+      const btnEl = document.getElementById('mcConfirmBtn');
+
+      monthEl.textContent = month;
+      surplusEl.textContent = surplus.toLocaleString();
+      currencyEl.textContent = currency;
+      reserveEl.value = String(initReserve);
+      carryEl.value = String(initCarry);
+
+      function refreshSplitState() {
+        const r = Math.max(0, Number(reserveEl.value || 0));
+        const c = Math.max(0, Number(carryEl.value || 0));
+        const total = r + c;
+        const rem = surplus - total;
+
+        remainingEl.textContent = rem.toLocaleString();
+        if (total > surplus + 0.000001) {
+          errEl.textContent = `စုစုပေါင်း (${total.toLocaleString()}) သည် ပိုငွေ (${surplus.toLocaleString()}) ထက် ကျော်နေပါသည်။`;
+          btnEl.disabled = true;
+          btnEl.style.opacity = '0.5';
+          return false;
+        }
+        errEl.textContent = '';
+        btnEl.disabled = false;
+        btnEl.style.opacity = '1';
+        return true;
+      }
+
+      reserveEl.oninput = () => {
+        const r = Math.max(0, Number(reserveEl.value || 0));
+        if (autoBalEl.checked && r <= surplus) {
+          carryEl.value = String(Math.max(0, surplus - r));
+        }
+        refreshSplitState();
+      };
+
+      carryEl.oninput = () => {
+        const c = Math.max(0, Number(carryEl.value || 0));
+        if (autoBalEl.checked && c <= surplus) {
+          reserveEl.value = String(Math.max(0, surplus - c));
+        }
+        refreshSplitState();
+      };
+
+      refreshSplitState();
+
+      btnEl.onclick = async () => {
+        if (!refreshSplitState()) return;
+        btnEl.disabled = true;
+        errEl.textContent = '';
+
+        try {
+          const res = await fetch(`${apiBase}/api/workspaces/${encodeURIComponent(wsId)}/month-close`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              month,
+              reserve_saving: Number(reserveEl.value || 0),
+              carry_forward: Number(carryEl.value || 0),
+            }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            errEl.textContent = data.error || 'Month close failed';
+            btnEl.disabled = false;
+            return;
+          }
+          if (typeof onSuccess === 'function') onSuccess(data);
+        } catch (err) {
+          errEl.textContent = err?.message || 'Network error';
+          btnEl.disabled = false;
+        }
+      };
+    }
+
+    function closeMonthCloseSplitModal() {
+      const backdrop = $('monthCloseModalBackdrop');
+      if (backdrop) backdrop.style.display = 'none';
+    }
+
+    $('mcCloseXBtn')?.addEventListener('click', closeMonthCloseSplitModal);
+    $('mcCancelBtn')?.addEventListener('click', closeMonthCloseSplitModal);
+    $('monthCloseModalBackdrop')?.addEventListener('click', (e) => {
+      if (e.target === $('monthCloseModalBackdrop')) closeMonthCloseSplitModal();
+    });
+
+    $('openMonthCloseSplitModalBtn')?.addEventListener('click', async () => {
+      if (!state.wsId || !state.month) return;
+      const backdrop = $('monthCloseModalBackdrop');
+      if (backdrop) backdrop.style.display = 'flex';
+
+      const statusData = await refreshMonthCloseStatus(false);
+      const nums = typeof getCashPlanNumbers === 'function' ? getCashPlanNumbers() : {};
+      const cur = state.settings?.currency || 'MMK';
+      const snapFromApi = statusData?.snapshot || {};
+      const snapshot = {
+        currentSurplus: Number(snapFromApi.currentSurplus ?? nums.surplus ?? 0),
+        currency: cur,
+        reserveDeposit: Number(snapFromApi.reserveDeposit ?? nums.saving ?? 0),
+        plannedCarryForward: Number(snapFromApi.plannedCarryForward ?? nums.carry ?? 0),
+      };
+
+      initMonthCloseUI({
+        apiBase: (state.apiBase || DEFAULT_API_BASE).replace(/\/+$/, ''),
+        wsId: state.wsId,
+        token: state.token || '',
+        month: state.month,
+        snapshot,
+        onSuccess: async (result) => {
+          closeMonthCloseSplitModal();
+          const surplus = Number(result?.data?.snapshot?.nextMonthSurplus ?? $('mcCarryInput')?.value ?? 0);
+          await loadWorkspaceDetails({ force: true });
+          await refreshMonthCloseStatus();
+          toast(`Closed ${state.month}: ${fmtNum(surplus)} ${cur} ကို နောက်လ Surplus အဖြစ် သိမ်းပြီးပါပြီ`, 'success');
+        },
+      });
+    });
+
     $('closeMonthBtn')?.addEventListener('click', async () => {
       const nums = getCashPlanNumbers();
       if (nums.splitRemaining > 0.000001) {
