@@ -7993,9 +7993,17 @@ input[type="date"]::-webkit-date-and-time-value {
           return { title: `Budget Pools & Categories (${state.month})`, meta: `${monthPools.length} pools · Remaining: ${fmtNum(remSum)} ${cur}`, mode: 'pools', pools: monthPools, rows: getHomeOrMonthTx(), cur };
         }
         if (cardKey === 'home:net') {
-          const rows = getHomeOrMonthTx();
-          return { title: `All Activity by Category (${state.month})`, meta: `${rows.length} items`, mode: 'cat_tx', rows, cur };
-        }
+  const rows = getHomeOrMonthTx()
+    .filter((t) => getTransactionCurrency(t) === String(cur).toUpperCase());
+  const net = rows.reduce((sum, t) => sum + getBalanceImpact(t), 0);
+  return {
+    title: `Net Balance Ledger (${state.month})`,
+    meta: `${rows.length} records · Net effect: ${fmtNum(net)} ${cur}`,
+    mode: 'balance_tx',
+    rows,
+    cur
+  };
+}
 
         // 2. DASHBOARD TAB KPI CARDS
         if (cardKey.startsWith('dash:')) {
