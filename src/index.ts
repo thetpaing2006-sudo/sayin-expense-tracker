@@ -2377,7 +2377,15 @@ app.get('/api/workspaces/:wsId/summary', async (c) => {
 
 app.get('/api/receipts/*', async (c) => {
   const user = c.get('user')
-  const key = c.req.path.replace('/api/receipts/', '')
+  const rawKey = c.req.path.replace('/api/receipts/', '')
+  let key = rawKey
+  try {
+    // Frontend encodes the complete R2 key, including its slash separators.
+    // Decode it before checking workspace access and looking it up in R2.
+    key = decodeURIComponent(rawKey)
+  } catch {
+    return c.json({ error: 'Invalid receipt key' }, 400)
+  }
   const parts = key.split('/')
   const wsPart = parts[0]?.startsWith('ws_') ? parts[0].slice(3) : ''
 
