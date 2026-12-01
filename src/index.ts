@@ -1836,7 +1836,8 @@ async function applyRetroactiveReconciliation(
          COALESCE(SUM(CASE WHEN t.entry_type = 'Income' AND LOWER(TRIM(COALESCE(t.category, ''))) <> 'carry from previous month' THEN t.amount_mmk ELSE 0 END), 0) AS total_income,
          COALESCE(SUM(CASE WHEN t.entry_type = 'Expense' AND NOT (t.category = 'Carry to Next Month' AND COALESCE(t.notes, '') NOT LIKE '[Sayin Carry Forward]%') THEN t.amount_mmk ELSE 0 END), 0) AS total_expense,
          COALESCE(SUM(CASE WHEN t.entry_type = 'Saving' THEN CASE WHEN t.category = 'Saving Withdrawal' THEN -t.amount_mmk ELSE t.amount_mmk END ELSE 0 END), 0) AS total_saving,
-         COALESCE(SUM(CASE WHEN t.entry_type = 'Income' AND LOWER(TRIM(COALESCE(t.category, ''))) = 'carry from previous month' THEN t.amount_mmk ELSE 0 END), 0) AS transaction_carry
+         COALESCE(SUM(CASE WHEN t.entry_type = 'Income' AND LOWER(TRIM(COALESCE(t.category, ''))) = 'carry from previous month'
+           AND COALESCE(t.notes, '') NOT LIKE '[Sayin Retro Settlement]%' THEN t.amount_mmk ELSE 0 END), 0) AS transaction_carry
        FROM transactions t
        WHERE t.workspace_id = ?
          AND t.tx_month = ?
@@ -1867,6 +1868,7 @@ async function applyRetroactiveReconciliation(
        WHERE workspace_id = ? AND tx_month = ?
          AND entry_type = 'Expense' AND category = 'Carry to Next Month'
          AND COALESCE(notes, '') NOT LIKE '[Sayin Carry Forward]%'
+         AND COALESCE(notes, '') NOT LIKE '[Sayin Retro Settlement]%'
          AND COALESCE(NULLIF(UPPER(native_currency), 'MMK'), NULLIF(UPPER(currency), ''), 'MMK') = ?
        ORDER BY id ASC`
     )
@@ -1970,6 +1972,7 @@ async function applyRetroactiveReconciliation(
       `SELECT id, amount_mmk, notes FROM transactions
        WHERE workspace_id = ? AND tx_month = ?
          AND entry_type = 'Income' AND LOWER(TRIM(COALESCE(category, ''))) = 'carry from previous month'
+         AND COALESCE(notes, '') NOT LIKE '[Sayin Retro Settlement]%'
          AND COALESCE(NULLIF(UPPER(native_currency), 'MMK'), NULLIF(UPPER(currency), ''), 'MMK') = ?
        ORDER BY id ASC`
     )
@@ -2037,6 +2040,59 @@ async function syncCarryForwardPair(db: D1Database, wsId: string, userId: number
   }
 }
 
+async function syncRetroSettlementPair(
+  db: D1Database,
+  wsId: string,
+  userId: number,
+  sourceId: number,
+  settlementMonth?: string
+) {
+  const source = await db.prepare('SELECT * FROM transactions WHERE id = ? AND workspace_id = ?').bind(sourceId, wsId).first<any>()
+  const marker = `[Sayin Retro Settlement] source_id:${sourceId}`
+  const existingRows = await db
+    .prepare('SELECT id, tx_month, category FROM transactions WHERE workspace_id = ? AND notes = ? ORDER BY id ASC')
+    .bind(wsId, marker)
+    .all<{ id: number; tx_month: string; category: string }>()
+  const existing = existingRows.results || []
+  const validSource = source
+    && source.entry_type === 'Expense'
+    && source.category !== 'Carry to Next Month'
+    && source.category !== 'Carry from Previous Month'
+    && !String(source.notes || '').startsWith('[Sayin ')
+  const retroMonth = String(source?.tx_month || source?.tx_date || '').slice(0, 7)
+  const targetMonth = String(settlementMonth || '').slice(0, 7)
+  const resolvedSettlementMonth = /^\d{4}-\d{2}$/.test(targetMonth)
+    ? targetMonth
+    : (existing.find((r) => String(r.category || '').toLowerCase() === 'carry from previous month')?.tx_month || '')
+
+  if (!validSource || !/^\d{4}-\d{2}$/.test(retroMonth) || !/^\d{4}-\d{2}$/.test(resolvedSettlementMonth) || resolvedSettlementMonth <= retroMonth) {
+    if (existing.length) {
+      await db.prepare('DELETE FROM transactions WHERE workspace_id = ? AND notes = ?').bind(wsId, marker).run()
+    }
+    return
+  }
+
+  const amount = Math.max(0, Number(source.amount_mmk || 0))
+  const currency = source.currency || 'MMK'
+  const memberName = source.member_name || 'System'
+  const sourceRow = existing.find((r) => String(r.category || '').toLowerCase() === 'carry to next month')
+  const destinationRow = existing.find((r) => String(r.category || '').toLowerCase() === 'carry from previous month')
+  if (sourceRow) {
+    await db.prepare(`UPDATE transactions SET tx_date = ?, member_name = ?, entry_type = 'Expense', category = 'Carry to Next Month', amount_mmk = ?, currency = ?, payment_method = 'Internal Transfer', pool_id = NULL WHERE id = ? AND workspace_id = ?`)
+      .bind(`${retroMonth}-01`, memberName, amount, currency, sourceRow.id, wsId).run()
+  } else {
+    await db.prepare(`INSERT INTO transactions (workspace_id, user_id, tx_date, member_name, entry_type, category, amount_mmk, currency, payment_method, notes, pool_id) VALUES (?, ?, ?, ?, 'Expense', 'Carry to Next Month', ?, ?, 'Internal Transfer', ?, NULL)`)
+      .bind(wsId, userId, `${retroMonth}-01`, memberName, amount, currency, marker).run()
+  }
+  if (destinationRow) {
+    await db.prepare(`UPDATE transactions SET tx_date = ?, member_name = ?, entry_type = 'Income', category = 'Carry from Previous Month', amount_mmk = ?, currency = ?, payment_method = 'Internal Transfer', pool_id = NULL WHERE id = ? AND workspace_id = ?`)
+      .bind(`${resolvedSettlementMonth}-01`, memberName, amount, currency, destinationRow.id, wsId).run()
+  } else {
+    await db.prepare(`INSERT INTO transactions (workspace_id, user_id, tx_date, member_name, entry_type, category, amount_mmk, currency, payment_method, notes, pool_id) VALUES (?, ?, ?, ?, 'Income', 'Carry from Previous Month', ?, ?, 'Internal Transfer', ?, NULL)`)
+      .bind(wsId, userId, `${resolvedSettlementMonth}-01`, memberName, amount, currency, marker).run()
+  }
+}
+
 app.post('/api/workspaces/:wsId/transactions', async (c) => {
   try {
     const user = c.get('user')
@@ -2066,6 +2122,7 @@ app.post('/api/workspaces/:wsId/transactions', async (c) => {
     const currency = String(body.currency || wsCurrencyRow?.currency || 'MMK').trim().toUpperCase() || 'MMK'
     const paymentMethod = String(body.payment_method || 'Cash').trim()
     const notes = body.notes ? String(body.notes).trim() : null
+    const retroSettlementMonth = String(body.retro_settlement_month || '').trim().slice(0, 7)
 
     let poolId: number | null = null
     if (body.pool_id !== undefined && body.pool_id !== null && String(body.pool_id).trim() !== '') {
@@ -2113,8 +2170,12 @@ app.post('/api/workspaces/:wsId/transactions', async (c) => {
       .bind(wsId, user.id, txDate, memberName, entryType, category, amountMmk, currency, paymentMethod, notes, receiptKey, poolId)
       .run()
 
-    await syncCarryForwardPair(c.env.family_expense_portal_db, wsId, user.id, Number(result.meta.last_row_id))
-    await applyRetroactiveReconciliation(c.env.family_expense_portal_db, wsId, user.id, txMonth, currency)
+    if (/^\d{4}-\d{2}$/.test(retroSettlementMonth) && retroSettlementMonth > txMonth && entryType === 'Expense') {
+      await syncRetroSettlementPair(c.env.family_expense_portal_db, wsId, user.id, Number(result.meta.last_row_id), retroSettlementMonth)
+    } else {
+      await syncCarryForwardPair(c.env.family_expense_portal_db, wsId, user.id, Number(result.meta.last_row_id))
+      await applyRetroactiveReconciliation(c.env.family_expense_portal_db, wsId, user.id, txMonth, currency)
+    }
     return c.json({ success: true, id: result.meta.last_row_id, receipt_key: receiptKey, pool_id: poolId }, 201)
   } catch (err: any) {
     return c.json({ error: err?.message || 'Failed to save transaction' }, 500)
@@ -2153,6 +2214,7 @@ app.patch('/api/workspaces/:wsId/transactions/:id', async (c) => {
       : (existing.currency || 'MMK')
     const paymentMethod = typeof body.payment_method === 'string' && body.payment_method.trim() ? body.payment_method.trim() : existing.payment_method
     const notes = body.notes !== undefined ? (body.notes ? String(body.notes).trim() : null) : existing.notes
+    const retroSettlementMonth = String(body.retro_settlement_month || '').trim().slice(0, 7)
     const poolId = body.pool_id !== undefined ? (body.pool_id ? Number(body.pool_id) : null) : existing.pool_id
     const removeReceipt = String(body.remove_receipt || '').toLowerCase() === 'true' || String(body.remove_receipt || '') === '1'
     const uploadedFile = !isJson ? body.receipt : null
@@ -2204,7 +2266,15 @@ app.patch('/api/workspaces/:wsId/transactions/:id', async (c) => {
       }
     }
 
-    if (!String(existing.notes || '').startsWith('[Sayin Carry Forward]')) {
+    const retroPair = await c.env.family_expense_portal_db
+      .prepare('SELECT id FROM transactions WHERE workspace_id = ? AND notes = ? LIMIT 1')
+      .bind(wsId, `[Sayin Retro Settlement] source_id:${id}`)
+      .first<{ id: number }>()
+    const wasRetroSettlement = String(existing.notes || '').startsWith('[Sayin Retro Settlement]') || !!retroPair
+    const shouldRetroSettlement = wasRetroSettlement || (/^\d{4}-\d{2}$/.test(retroSettlementMonth) && retroSettlementMonth > String(txDate).slice(0, 7) && entryType === 'Expense')
+    if (shouldRetroSettlement) {
+      await syncRetroSettlementPair(c.env.family_expense_portal_db, wsId, user.id, id, retroSettlementMonth)
+    } else if (!String(existing.notes || '').startsWith('[Sayin Carry Forward]')) {
       await syncCarryForwardPair(c.env.family_expense_portal_db, wsId, user.id, id)
     }
     const updatedTxMonth = String(txDate || existing.tx_date || '').slice(0, 7)
@@ -2243,6 +2313,7 @@ app.delete('/api/workspaces/:wsId/transactions/:id', async (c) => {
     .prepare('DELETE FROM transactions WHERE id = ? AND workspace_id = ?')
     .bind(id, wsId)
     .run()
+  await syncRetroSettlementPair(c.env.family_expense_portal_db, wsId, user.id, id)
   if (!(String(existing.notes || '').startsWith('[Sayin Carry Forward]'))) {
     await syncCarryForwardPair(c.env.family_expense_portal_db, wsId, user.id, id)
   }
@@ -2287,9 +2358,10 @@ app.get('/api/workspaces/:wsId/summary', async (c) => {
     .prepare(
       `SELECT
          COALESCE(SUM(CASE WHEN t.entry_type = 'Income' AND LOWER(TRIM(COALESCE(t.category, ''))) <> 'carry from previous month' THEN t.amount_mmk ELSE 0 END), 0) AS total_income,
-         COALESCE(SUM(CASE WHEN t.entry_type = 'Expense' THEN t.amount_mmk ELSE 0 END), 0) AS total_expense,
+         COALESCE(SUM(CASE WHEN t.entry_type = 'Expense' AND LOWER(TRIM(COALESCE(t.category, ''))) <> 'carry to next month' THEN t.amount_mmk ELSE 0 END), 0) AS total_expense,
          COALESCE(SUM(CASE WHEN t.entry_type = 'Saving' THEN CASE WHEN t.category = 'Saving Withdrawal' THEN -t.amount_mmk ELSE t.amount_mmk END ELSE 0 END), 0) AS total_saving,
-         COALESCE(SUM(CASE WHEN t.entry_type = 'Income' AND LOWER(TRIM(COALESCE(t.category, ''))) = 'carry from previous month' THEN t.amount_mmk ELSE 0 END), 0) AS total_carry_forward
+         COALESCE(SUM(CASE WHEN t.entry_type = 'Income' AND LOWER(TRIM(COALESCE(t.category, ''))) = 'carry from previous month'
+           THEN CASE WHEN COALESCE(t.notes, '') LIKE '[Sayin Retro Settlement]%' THEN -t.amount_mmk ELSE t.amount_mmk END ELSE 0 END), 0) AS total_carry_forward
        FROM transactions t
        LEFT JOIN workspace_settings ws ON ws.workspace_id = t.workspace_id
        WHERE t.workspace_id = ? AND t.tx_month = ?
@@ -2342,9 +2414,8 @@ app.get('/api/workspaces/:wsId/summary', async (c) => {
     const count = Number(row.tx_count || 0)
     const item = currencyTotals[currency]
     const category = String(row.category || '').trim().toLowerCase()
-    if (category === 'carry to next month') {
-      // Source marker only; it is not charged in the source month.
-    } else if (category === 'carry from previous month') item.carry_forward += amount
+    if (category === 'carry to next month') item.carry_forward += String(row.notes || '').includes('[Sayin Retro Settlement]') ? amount : -amount
+    else if (category === 'carry from previous month') item.carry_forward += String(row.notes || '').includes('[Sayin Retro Settlement]') ? -amount : amount
     else if (row.entry_type === 'Income') item.income += amount
     else if (row.entry_type === 'Saving') item.saving += row.category === 'Saving Withdrawal' ? -amount : amount
     else item.expense += amount
