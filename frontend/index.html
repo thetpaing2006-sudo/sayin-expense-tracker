@@ -4038,19 +4038,6 @@ input[type="date"]::-webkit-date-and-time-value {
       return String(tx?.category || '').trim().toLowerCase() === 'carry to next month';
     }
 
-    // Carry-to-next and carry-from-previous are one internal transfer. In a
-    // yearly report, omit both sides when the pair stays inside the selected
-    // year; only a transfer crossing Jan/Dec remains visible at the boundary.
-    function isInternalCarryWithinYear(tx, year) {
-      const selectedYear = String(year || '').slice(0, 4);
-      if (!/^(\d{4})$/.test(selectedYear)) return false;
-      const month = getMonthFromDate(tx?.tx_date);
-      if (!/^\d{4}-\d{2}$/.test(month)) return false;
-      if (isCarryToNextMonth(tx)) return getNextMonthStr(month).slice(0, 4) === selectedYear;
-      if (isCarryForwardIncome(tx)) return getPreviousMonthStr(month).slice(0, 4) === selectedYear;
-      return false;
-    }
-
     function applyDefaultPoolForSelectedCategory() {
       const typeVal = $('txType')?.value || 'Expense';
       const catName = $('txCategory')?.value || '';
@@ -5120,7 +5107,11 @@ input[type="date"]::-webkit-date-and-time-value {
         if (!isWorkspaceCurrencyTransaction(tx)) continue;
         const amt = Number(tx.amount_mmk || 0);
         const type = tx.entry_type;
-        if (isCarryForwardIncome(tx)) totalCarryForward += amt;
+        // Carry to Next Month is only a marker in the source month. The
+        // actual settlement is charged once in the destination month as the
+        // paired Carry from Previous Month row.
+        if (isCarryToNextMonth(tx)) continue;
+        if (isCarryForwardIncome(tx)) totalExpense += amt;
         else if (type === 'Income') totalIncome += amt;
         else if (type === 'Saving') totalSaving += getSignedSavingAmount(tx);
         else totalExpense += amt;
@@ -5218,10 +5209,10 @@ input[type="date"]::-webkit-date-and-time-value {
 
         for (const tx of yTx) {
           if (!isWorkspaceCurrencyTransaction(tx)) continue;
-          if (isInternalCarryWithinYear(tx, year)) continue;
           const amt = Number(tx.amount_mmk || 0);
           const type = tx.entry_type;
-          if (isCarryForwardIncome(tx)) totalCarryForward += amt;
+          if (isCarryToNextMonth(tx)) continue;
+          if (isCarryForwardIncome(tx)) totalExpense += amt;
           else if (type === 'Income') totalIncome += amt;
           else if (type === 'Saving') totalSaving += getSignedSavingAmount(tx);
           else totalExpense += amt;
@@ -6440,16 +6431,19 @@ input[type="date"]::-webkit-date-and-time-value {
         : '<tr><td colspan="5" class="muted">No member transactions for this period.</td></tr>';
     }
 
-    function buildCurrencySummaryList(txList, floorNegativeBalance = false, annualYear = '') {
+    function buildCurrencySummaryList(txList, floorNegativeBalance = false) {
       const map = new Map();
       for (const tx of (Array.isArray(txList) ? txList : [])) {
-        if (annualYear && isInternalCarryWithinYear(tx, annualYear)) continue;
+        // The source marker is not charged in its original month.
+        if (isCarryToNextMonth(tx)) continue;
         const currency = getTransactionCurrency(tx);
         const amount = Number(tx.amount_mmk || 0);
         if (!Number.isFinite(amount) || amount <= 0) continue;
         if (!map.has(currency)) map.set(currency, { currency, income: 0, expense: 0, saving: 0, carryForward: 0, count: 0 });
         const row = map.get(currency);
-        if (isCarryForwardIncome(tx)) row.carryForward += amount;
+        // The paired row is the actual settlement and is charged once in this
+        // month, despite being stored as an Income for carry-forward pairing.
+        if (isCarryForwardIncome(tx)) row.expense += amount;
         else if (tx.entry_type === 'Income') row.income += amount;
         else if (tx.entry_type === 'Saving') row.saving += getSignedSavingAmount(tx);
         else row.expense += amount;
@@ -6464,10 +6458,10 @@ input[type="date"]::-webkit-date-and-time-value {
       })).sort((a, b) => a.currency.localeCompare(b.currency));
     }
 
-    function renderCurrencySummaryCards(txList, periodLabel, floorNegativeBalance = false, annualYear = '') {
+    function renderCurrencySummaryCards(txList, periodLabel, floorNegativeBalance = false) {
       const el = $('currencySummaryGrid');
       if (!el) return [];
-      const rows = buildCurrencySummaryList(txList, floorNegativeBalance, annualYear);
+      const rows = buildCurrencySummaryList(txList, floorNegativeBalance);
       el.innerHTML = rows.length
         ? rows.map((r) => `
           <div class="currency-summary-card">
@@ -6505,12 +6499,7 @@ input[type="date"]::-webkit-date-and-time-value {
       if ($('printSubtitle')) $('printSubtitle').textContent = `Period: ${periodLabel} · Currency: ${cur}`;
       if ($('printGeneratedAt')) $('printGeneratedAt').textContent = `Generated: ${new Date().toLocaleString()}`;
 
-      const currencyRows = renderCurrencySummaryCards(
-        txList,
-        periodLabel,
-        periodMode === 'monthly',
-        periodMode === 'yearly' ? String(state.month || '').slice(0, 4) : ''
-      );
+      const currencyRows = renderCurrencySummaryCards(txList, periodLabel, periodMode === 'monthly');
       const baseRow = currencyRows.find((row) => row.currency === cur) || { income: 0, expense: 0, saving: 0, carryForward: 0, net: 0, afterSaving: 0 };
       const displayIncome = baseRow.income;
       const displayExpense = baseRow.expense;
