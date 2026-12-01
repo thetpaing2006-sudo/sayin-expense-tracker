@@ -7801,8 +7801,16 @@ input[type="date"]::-webkit-date-and-time-value {
       const type = String(row.entry_type || '').trim().toLowerCase();
       const category = String(row.category || '').trim().toLowerCase();
       const isSavingWithdrawal = type === 'saving' && category === 'saving withdrawal';
+      const isCarryToNext = category === 'carry to next month';
+      const isCarryFromPrevious = category === 'carry from previous month';
       return {
-        cashflow: type === 'income' || isSavingWithdrawal ? amount : type === 'expense' || type === 'saving' ? -amount : amount,
+        // Carry to Next Month is a source marker, not an outflow in the
+        // source month. Its paired row is the actual settlement outflow.
+        cashflow: isCarryToNext
+          ? 0
+          : isCarryFromPrevious
+            ? -amount
+            : type === 'income' || isSavingWithdrawal ? amount : type === 'expense' || type === 'saving' ? -amount : amount,
         savingBalance: type === 'saving' ? (isSavingWithdrawal ? -amount : amount) : 0,
       };
     }
@@ -8166,8 +8174,10 @@ input[type="date"]::-webkit-date-and-time-value {
 
       function getBalanceImpact(tx) {
         const amount = Math.max(0, Number(tx?.amount_mmk || 0));
-        if (isCarryForwardIncome(tx) || tx?.entry_type === 'Income') return amount;
-         if (tx?.entry_type === 'Expense') return -amount;
+        if (isCarryToNextMonth(tx)) return 0;
+        if (isCarryForwardIncome(tx)) return -amount;
+        if (tx?.entry_type === 'Income') return amount;
+        if (tx?.entry_type === 'Expense') return -amount;
         if (tx?.entry_type === 'Saving') return -getSignedSavingAmount(tx);
         return 0;
       }
