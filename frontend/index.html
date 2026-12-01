@@ -5107,9 +5107,8 @@ input[type="date"]::-webkit-date-and-time-value {
         if (!isWorkspaceCurrencyTransaction(tx)) continue;
         const amt = Number(tx.amount_mmk || 0);
         const type = tx.entry_type;
-        // Carry to Next Month is only a source marker. The paired Carry from
-        // Previous Month is added as positive available balance in its month.
-        if (isCarryToNextMonth(tx)) continue;
+        // Carry to Next Month closes the source month's remaining balance;
+        // the paired Carry from Previous Month opens it in the next month.
         if (isCarryForwardIncome(tx)) totalCarryForward += amt;
         else if (type === 'Income') totalIncome += amt;
         else if (type === 'Saving') totalSaving += getSignedSavingAmount(tx);
@@ -5210,7 +5209,6 @@ input[type="date"]::-webkit-date-and-time-value {
           if (!isWorkspaceCurrencyTransaction(tx)) continue;
           const amt = Number(tx.amount_mmk || 0);
           const type = tx.entry_type;
-          if (isCarryToNextMonth(tx)) continue;
           if (isCarryForwardIncome(tx)) totalCarryForward += amt;
           else if (type === 'Income') totalIncome += amt;
           else if (type === 'Saving') totalSaving += getSignedSavingAmount(tx);
@@ -6433,8 +6431,6 @@ input[type="date"]::-webkit-date-and-time-value {
     function buildCurrencySummaryList(txList, floorNegativeBalance = false) {
       const map = new Map();
       for (const tx of (Array.isArray(txList) ? txList : [])) {
-        // The source marker is not charged in its original month.
-        if (isCarryToNextMonth(tx)) continue;
         const currency = getTransactionCurrency(tx);
         const amount = Number(tx.amount_mmk || 0);
         if (!Number.isFinite(amount) || amount <= 0) continue;
@@ -7801,10 +7797,10 @@ input[type="date"]::-webkit-date-and-time-value {
       const isCarryToNext = category === 'carry to next month';
       const isCarryFromPrevious = category === 'carry from previous month';
       return {
-        // Carry to Next Month is a source marker. Its paired row is positive
-        // carry-in in the destination month.
+        // Carry to Next Month closes the source-month balance; the paired row
+        // is positive carry-in in the destination month.
         cashflow: isCarryToNext
-          ? 0
+          ? -amount
           : isCarryFromPrevious
             ? amount
             : type === 'income' || isSavingWithdrawal ? amount : type === 'expense' || type === 'saving' ? -amount : amount,
@@ -8171,7 +8167,7 @@ input[type="date"]::-webkit-date-and-time-value {
 
       function getBalanceImpact(tx) {
         const amount = Math.max(0, Number(tx?.amount_mmk || 0));
-        if (isCarryToNextMonth(tx)) return 0;
+        if (isCarryToNextMonth(tx)) return -amount;
         if (isCarryForwardIncome(tx)) return amount;
         if (tx?.entry_type === 'Income') return amount;
         if (tx?.entry_type === 'Expense') return -amount;
