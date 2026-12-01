@@ -358,11 +358,7 @@ async function getPoolFundingLimit(db: D1Database, wsId: string, month: string) 
   const totalsRow = await db
     .prepare(
       `SELECT COALESCE(SUM(CASE WHEN t.entry_type = 'Income' AND LOWER(TRIM(COALESCE(t.category, ''))) <> 'carry from previous month' THEN t.amount_mmk ELSE 0 END), 0) AS total_income,
-              COALESCE(SUM(CASE
-                WHEN t.entry_type = 'Expense' AND NOT (t.category = 'Carry to Next Month' AND COALESCE(t.notes, '') NOT LIKE '[Sayin Carry Forward]%') THEN t.amount_mmk
-                WHEN t.entry_type = 'Income' AND LOWER(TRIM(COALESCE(t.category, ''))) = 'carry from previous month' THEN t.amount_mmk
-                ELSE 0
-              END), 0) AS total_expense,
+              COALESCE(SUM(CASE WHEN t.entry_type = 'Expense' AND NOT (t.category = 'Carry to Next Month' AND COALESCE(t.notes, '') NOT LIKE '[Sayin Carry Forward]%') THEN t.amount_mmk ELSE 0 END), 0) AS total_expense,
               COALESCE(SUM(CASE WHEN t.entry_type = 'Saving' THEN CASE WHEN t.category = 'Saving Withdrawal' THEN -t.amount_mmk ELSE t.amount_mmk END ELSE 0 END), 0) AS total_saving,
               COALESCE(SUM(CASE WHEN t.entry_type = 'Income' AND LOWER(TRIM(COALESCE(t.category, ''))) = 'carry from previous month' THEN t.amount_mmk ELSE 0 END), 0) AS transaction_carry
        FROM transactions t
@@ -389,7 +385,7 @@ async function getPoolFundingLimit(db: D1Database, wsId: string, month: string) 
   // The auto-created Carry from Previous Month transaction and legacy reserve-plan
   // carry can represent the same amount; count the larger source, not both.
   const carryForward = Math.max(transactionCarry, Math.max(0, Number(previousPlan?.carry_forward || 0)))
-  const rawNetBalance = income - expense - saving
+  const rawNetBalance = income - expense - saving + transactionCarry
   // A monthly deficit is carried forward as a payable and settled by the
   // following month's actual payment. It must not make the prior month's
   // displayed/spendable balance negative or reduce the grand balance twice.
@@ -1838,22 +1834,16 @@ async function applyRetroactiveReconciliation(
     .prepare(
       `SELECT
          COALESCE(SUM(CASE WHEN t.entry_type = 'Income' AND LOWER(TRIM(COALESCE(t.category, ''))) <> 'carry from previous month' THEN t.amount_mmk ELSE 0 END), 0) AS total_income,
-         COALESCE(SUM(CASE
-           WHEN t.entry_type = 'Expense'
-             AND NOT (t.category = 'Carry to Next Month' AND COALESCE(t.notes, '') NOT LIKE '[Sayin Carry Forward]%')
-             THEN t.amount_mmk
-           WHEN t.entry_type = 'Income' AND LOWER(TRIM(COALESCE(t.category, ''))) = 'carry from previous month'
-             THEN t.amount_mmk
-           ELSE 0
-         END), 0) AS total_expense,
-         COALESCE(SUM(CASE WHEN t.entry_type = 'Saving' THEN CASE WHEN t.category = 'Saving Withdrawal' THEN -t.amount_mmk ELSE t.amount_mmk END ELSE 0 END), 0) AS total_saving
+         COALESCE(SUM(CASE WHEN t.entry_type = 'Expense' AND NOT (t.category = 'Carry to Next Month' AND COALESCE(t.notes, '') NOT LIKE '[Sayin Carry Forward]%') THEN t.amount_mmk ELSE 0 END), 0) AS total_expense,
+         COALESCE(SUM(CASE WHEN t.entry_type = 'Saving' THEN CASE WHEN t.category = 'Saving Withdrawal' THEN -t.amount_mmk ELSE t.amount_mmk END ELSE 0 END), 0) AS total_saving,
+         COALESCE(SUM(CASE WHEN t.entry_type = 'Income' AND LOWER(TRIM(COALESCE(t.category, ''))) = 'carry from previous month' THEN t.amount_mmk ELSE 0 END), 0) AS transaction_carry
        FROM transactions t
        WHERE t.workspace_id = ?
          AND t.tx_month = ?
          AND COALESCE(NULLIF(UPPER(t.native_currency), 'MMK'), NULLIF(UPPER(t.currency), ''), 'MMK') = ?`
     )
     .bind(wsId, retroMonth, cur)
-    .first<{ total_income: number; total_expense: number; total_saving: number }>()
+    .first<{ total_income: number; total_expense: number; total_saving: number; transaction_carry: number }>()
 
   const planRow = await db
     .prepare('SELECT saving_transfer, saving_withdrawal, carry_forward FROM cash_reserve_plans WHERE workspace_id = ? AND tx_month = ?')
@@ -1863,11 +1853,12 @@ async function applyRetroactiveReconciliation(
   const inc = Math.max(0, Number(monthTotals?.total_income || 0))
   const exp = Math.max(0, Number(monthTotals?.total_expense || 0))
   const sav = Math.max(0, Number(monthTotals?.total_saving || 0))
+  const txCarry = Math.max(0, Number(monthTotals?.transaction_carry || 0))
   const withdrawal = Math.max(0, Number(planRow?.saving_withdrawal || 0))
   const planCarry = Math.max(0, Number(planRow?.carry_forward || 0))
 
   // Available pool of funds in retroMonth before splitting into Saving Reserve & Carry Forward
-  const availablePool = inc + withdrawal - exp - sav
+  const availablePool = inc + txCarry + withdrawal - exp - sav
 
   // Manual carry-to-next-month transactions in retroMonth (if any)
   const manualCarryRows = await db
@@ -2295,13 +2286,9 @@ app.get('/api/workspaces/:wsId/summary', async (c) => {
     .prepare(
       `SELECT
          COALESCE(SUM(CASE WHEN t.entry_type = 'Income' AND LOWER(TRIM(COALESCE(t.category, ''))) <> 'carry from previous month' THEN t.amount_mmk ELSE 0 END), 0) AS total_income,
-         COALESCE(SUM(CASE
-           WHEN t.entry_type = 'Expense' AND NOT (t.category = 'Carry to Next Month' AND COALESCE(t.notes, '') NOT LIKE '[Sayin Carry Forward]%') THEN t.amount_mmk
-           WHEN t.entry_type = 'Income' AND LOWER(TRIM(COALESCE(t.category, ''))) = 'carry from previous month' THEN t.amount_mmk
-           ELSE 0
-         END), 0) AS total_expense,
+         COALESCE(SUM(CASE WHEN t.entry_type = 'Expense' AND NOT (t.category = 'Carry to Next Month' AND COALESCE(t.notes, '') NOT LIKE '[Sayin Carry Forward]%') THEN t.amount_mmk ELSE 0 END), 0) AS total_expense,
          COALESCE(SUM(CASE WHEN t.entry_type = 'Saving' THEN CASE WHEN t.category = 'Saving Withdrawal' THEN -t.amount_mmk ELSE t.amount_mmk END ELSE 0 END), 0) AS total_saving,
-         0 AS total_carry_forward
+         COALESCE(SUM(CASE WHEN t.entry_type = 'Income' AND LOWER(TRIM(COALESCE(t.category, ''))) = 'carry from previous month' THEN t.amount_mmk ELSE 0 END), 0) AS total_carry_forward
        FROM transactions t
        LEFT JOIN workspace_settings ws ON ws.workspace_id = t.workspace_id
        WHERE t.workspace_id = ? AND t.tx_month = ?
@@ -2355,8 +2342,8 @@ app.get('/api/workspaces/:wsId/summary', async (c) => {
     const item = currencyTotals[currency]
     const category = String(row.category || '').trim().toLowerCase()
     if (category === 'carry to next month') {
-      // Source marker only; the settlement is charged in the next month.
-    } else if (category === 'carry from previous month') item.expense += amount
+      // Source marker only; it is not charged in the source month.
+    } else if (category === 'carry from previous month') item.carry_forward += amount
     else if (row.entry_type === 'Income') item.income += amount
     else if (row.entry_type === 'Saving') item.saving += row.category === 'Saving Withdrawal' ? -amount : amount
     else item.expense += amount
