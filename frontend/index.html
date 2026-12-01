@@ -3994,7 +3994,7 @@ input[type="date"]::-webkit-date-and-time-value {
       let saving = Math.max(0, Number(vm.totalSaving || 0));
       if (editing) {
         const oldAmount = Math.max(0, Number(editing.amount_mmk || 0));
-        if (isCarryForwardIncome(editing)) carryForward -= oldAmount;
+        if (isCarryToNextMonth(editing) || isCarryForwardIncome(editing)) carryForward -= getCarryTransferImpact(editing);
         else if (editing.entry_type === 'Income') income -= oldAmount;
         else if (editing.entry_type === 'Expense') expense -= oldAmount;
         else if (editing.entry_type === 'Saving' && editing.category !== 'Saving Reserve' && !String(editing.notes || '').includes('[Sayin Cash Reserve]')) saving -= getSignedSavingAmount(editing);
@@ -6805,8 +6805,8 @@ input[type="date"]::-webkit-date-and-time-value {
 
       list.forEach((r) => {
         const amt = Number(r.amount_mmk) || 0;
-        if (isCarryForwardIncome(r)) {
-          carryForwardTotal += amt;
+        if (isCarryToNextMonth(r) || isCarryForwardIncome(r)) {
+          carryForwardTotal += getCarryTransferImpact(r);
         } else if (r.entry_type === 'Income') {
           incTotal += amt;
           incCount++;
