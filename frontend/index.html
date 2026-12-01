@@ -6793,7 +6793,10 @@ input[type="date"]::-webkit-date-and-time-value {
       let url = '';
       try {
         const res = await fetch(getApiUrl(`/api/receipts/${encodeURIComponent(key)}`), { headers: { Authorization: `Bearer ${state.token}` } });
-        if (!res.ok) throw new Error('Receipt fetch failed');
+        if (!res.ok) {
+          const detail = await res.json().catch(() => ({}));
+          throw new Error(detail.error || `Receipt fetch failed (${res.status})`);
+        }
         const blob = await res.blob();
         url = URL.createObjectURL(blob);
         const win = window.open(url, '_blank', 'noopener');
