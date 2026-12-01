@@ -3749,7 +3749,7 @@ input[type="date"]::-webkit-date-and-time-value {
     function renderHomeSummary() {
       const cur = state.settings?.currency || 'MMK';
       const vm = buildMonthlyViewModel();
-      const net = Number(vm.totalIncome || 0) - Number(vm.totalExpense || 0) - Number(vm.totalSaving || 0) + Number(vm.totalCarryForward || 0);
+      const net = Math.max(0, Number(vm.netBalance ?? (Number(vm.totalIncome || 0) - Number(vm.totalExpense || 0) - Number(vm.totalSaving || 0) + Number(vm.totalCarryForward || 0))));
       if ($('homeWelcomeHeading')) $('homeWelcomeHeading').textContent = `Welcome, ${state.user?.display_name || 'Member'}`;
       if ($('homeContextSub')) $('homeContextSub').textContent = `${state.settings?.workspace_name || state.wsId || 'Workspace'} · Period: ${state.month} · ${cur}`;
       if ($('homeKpiIncomeLbl')) $('homeKpiIncomeLbl').textContent = `Income (${state.month}) · excludes carry`;
@@ -5103,14 +5103,17 @@ input[type="date"]::-webkit-date-and-time-value {
       });
 
       const rawTotalAllocated = computedPools.reduce((acc, p) => acc + Number(p.available_budget || 0), 0);
-      const transactionNetBalance = totalIncome - totalExpense - totalSaving + totalCarryForward;
+      const rawNetBalance = totalIncome - totalExpense - totalSaving + totalCarryForward;
+      // A deficit belongs to the following month's settlement. Keep the
+      // previous month's displayed/spendable balance at zero.
+      const transactionNetBalance = Math.max(0, rawNetBalance);
       const planCarryForward = Math.max(0, Number(getCashReservePlan(state.wsId, getPreviousMonthStr(targetMonth)).carryForward || 0));
       const effectiveCarryForward = Math.max(totalCarryForward, planCarryForward);
       const fundingLimit = Math.max(0, transactionNetBalance + Math.max(0, effectiveCarryForward - totalCarryForward) + Math.max(0, Number(getCashReservePlan(state.wsId, targetMonth).savingWithdrawal || 0)));
       const totalAllocated = rawTotalAllocated;
       const totalRemaining = computedPools.reduce((acc, p) => acc + Number(p.remaining_balance || 0), 0);
       const cats = [...catMap.values()].sort((a, b) => Number(b.total_mmk || 0) - Number(a.total_mmk || 0));
-      return { totalIncome, totalExpense, totalSaving, totalCarryForward, netBalance: transactionNetBalance, totalAllocated, totalRemaining, rawTotalAllocated, fundingShortfall: Math.max(0, rawTotalAllocated - fundingLimit), unalloc: fundingLimit - totalAllocated, pools: computedPools, cats, fundingLimit };
+      return { totalIncome, totalExpense, totalSaving, totalCarryForward, rawNetBalance, netBalance: transactionNetBalance, totalAllocated, totalRemaining, rawTotalAllocated, fundingShortfall: Math.max(0, rawTotalAllocated - fundingLimit), unalloc: fundingLimit - totalAllocated, pools: computedPools, cats, fundingLimit };
     }
 
     function buildMonthlyViewModel() {
@@ -5140,12 +5143,13 @@ input[type="date"]::-webkit-date-and-time-value {
       const totalSaving = Number(sum.total_saving || 0);
       const totalCarryForward = Number(sum.total_carry_forward || 0);
       const rawTotalAllocated = fallbackPools.reduce((acc, p) => acc + Number(p.available_budget || 0), 0);
-      const netBalance = totalIncome - totalExpense - totalSaving + totalCarryForward;
+      const rawNetBalance = totalIncome - totalExpense - totalSaving + totalCarryForward;
+      const netBalance = Math.max(0, rawNetBalance);
       const planCarryForward = Math.max(0, Number(getCashReservePlan(state.wsId, getPreviousMonthStr(state.month)).carryForward || 0));
       const fundingLimit = Math.max(0, netBalance + Math.max(0, planCarryForward - totalCarryForward) + Math.max(0, Number(getCashReservePlan(state.wsId, state.month).savingWithdrawal || 0)));
       const totalAllocated = rawTotalAllocated;
       const totalRemaining = fallbackPools.reduce((acc, p) => acc + Number(p.remaining_balance || 0), 0);
-      return { isYearly: false, periodMode: 'monthly', periodLabel: state.month, totalIncome, totalExpense, totalSaving, totalCarryForward, netBalance, totalAllocated, totalRemaining, rawTotalAllocated, fundingShortfall: Math.max(0, rawTotalAllocated - fundingLimit), unalloc: fundingLimit - totalAllocated, pools: fallbackPools, cats: state.categorySummary || [], txList, fundingLimit };
+      return { isYearly: false, periodMode: 'monthly', periodLabel: state.month, totalIncome, totalExpense, totalSaving, totalCarryForward, rawNetBalance, netBalance, totalAllocated, totalRemaining, rawTotalAllocated, fundingShortfall: Math.max(0, rawTotalAllocated - fundingLimit), unalloc: fundingLimit - totalAllocated, pools: fallbackPools, cats: state.categorySummary || [], txList, fundingLimit };
     }
 
     function buildActiveDashboardViewModel() {
@@ -6381,7 +6385,7 @@ input[type="date"]::-webkit-date-and-time-value {
         : '<tr><td colspan="5" class="muted">No member transactions for this period.</td></tr>';
     }
 
-    function buildCurrencySummaryList(txList) {
+    function buildCurrencySummaryList(txList, floorNegativeBalance = false) {
       const map = new Map();
       for (const tx of (Array.isArray(txList) ? txList : [])) {
         const currency = getTransactionCurrency(tx);
@@ -6398,14 +6402,16 @@ input[type="date"]::-webkit-date-and-time-value {
       return [...map.values()].map((row) => ({
         ...row,
         net: row.income - row.expense + row.carryForward,
-        afterSaving: row.income - row.expense + row.carryForward - row.saving
+        afterSaving: floorNegativeBalance
+          ? Math.max(0, row.income - row.expense + row.carryForward - row.saving)
+          : row.income - row.expense + row.carryForward - row.saving
       })).sort((a, b) => a.currency.localeCompare(b.currency));
     }
 
-    function renderCurrencySummaryCards(txList, periodLabel) {
+    function renderCurrencySummaryCards(txList, periodLabel, floorNegativeBalance = false) {
       const el = $('currencySummaryGrid');
       if (!el) return [];
-      const rows = buildCurrencySummaryList(txList);
+      const rows = buildCurrencySummaryList(txList, floorNegativeBalance);
       el.innerHTML = rows.length
         ? rows.map((r) => `
           <div class="currency-summary-card">
@@ -6443,7 +6449,7 @@ input[type="date"]::-webkit-date-and-time-value {
       if ($('printSubtitle')) $('printSubtitle').textContent = `Period: ${periodLabel} · Currency: ${cur}`;
       if ($('printGeneratedAt')) $('printGeneratedAt').textContent = `Generated: ${new Date().toLocaleString()}`;
 
-      const currencyRows = renderCurrencySummaryCards(txList, periodLabel);
+      const currencyRows = renderCurrencySummaryCards(txList, periodLabel, periodMode === 'monthly');
       const baseRow = currencyRows.find((row) => row.currency === cur) || { income: 0, expense: 0, saving: 0, carryForward: 0, net: 0, afterSaving: 0 };
       const displayIncome = baseRow.income;
       const displayExpense = baseRow.expense;
@@ -6485,7 +6491,7 @@ input[type="date"]::-webkit-date-and-time-value {
       }
       if ($('kpiNetBalanceSub')) {
         const afterSaving = baseRow.afterSaving;
-        $('kpiNetBalanceSub').textContent = `Income − Expense + Carry Forward − Saving: ${fmtNum(afterSaving)} ${cur}`;
+        $('kpiNetBalanceSub').textContent = `Income − Expense + Carry Forward − Saving (deficit carried forward): ${fmtNum(afterSaving)} ${cur}`;
       }
       if ($('kpiPoolAllocSub')) {
         $('kpiPoolAllocSub').textContent = unalloc >= 0 ? `Unallocated: ${fmtNum(unalloc)} ${cur}` : `Over income by ${fmtNum(Math.abs(unalloc))} ${cur}`;
