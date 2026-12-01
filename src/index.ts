@@ -355,17 +355,19 @@ async function getPoolFundingLimit(db: D1Database, wsId: string, month: string) 
     .bind(wsId)
     .first<{ currency: string }>()
   const currency = String(settings?.currency || 'MMK').toUpperCase()
-  const incomeRow = await db
+  const totalsRow = await db
     .prepare(
-      `SELECT COALESCE(SUM(t.amount_mmk), 0) AS total_income
+      `SELECT COALESCE(SUM(CASE WHEN t.entry_type = 'Income' AND LOWER(TRIM(COALESCE(t.category, ''))) <> 'carry from previous month' THEN t.amount_mmk ELSE 0 END), 0) AS total_income,
+              COALESCE(SUM(CASE WHEN t.entry_type = 'Expense' THEN t.amount_mmk ELSE 0 END), 0) AS total_expense,
+              COALESCE(SUM(CASE WHEN t.entry_type = 'Saving' THEN CASE WHEN t.category = 'Saving Withdrawal' THEN -t.amount_mmk ELSE t.amount_mmk END ELSE 0 END), 0) AS total_saving,
+              COALESCE(SUM(CASE WHEN t.entry_type = 'Income' AND LOWER(TRIM(COALESCE(t.category, ''))) = 'carry from previous month' THEN t.amount_mmk ELSE 0 END), 0) AS transaction_carry
        FROM transactions t
        WHERE t.workspace_id = ?
          AND t.tx_month = ?
-         AND t.entry_type = 'Income'
          AND COALESCE(NULLIF(UPPER(t.native_currency), 'MMK'), NULLIF(UPPER(t.currency), ''), 'MMK') = ?`
     )
     .bind(wsId, month, currency)
-    .first<{ total_income: number }>()
+    .first<{ total_income: number; total_expense: number; total_saving: number; transaction_carry: number }>()
   const plan = await db
     .prepare('SELECT saving_withdrawal FROM cash_reserve_plans WHERE workspace_id = ? AND tx_month = ?')
     .bind(wsId, month)
@@ -375,10 +377,17 @@ async function getPoolFundingLimit(db: D1Database, wsId: string, month: string) 
     .prepare('SELECT carry_forward FROM cash_reserve_plans WHERE workspace_id = ? AND tx_month = ?')
     .bind(wsId, previousMonth)
     .first<{ carry_forward: number }>()
-  const income = Math.max(0, Number(incomeRow?.total_income || 0))
+  const income = Number(totalsRow?.total_income || 0)
+  const expense = Number(totalsRow?.total_expense || 0)
+  const saving = Number(totalsRow?.total_saving || 0)
+  const transactionCarry = Math.max(0, Number(totalsRow?.transaction_carry || 0))
   const savingWithdrawal = Math.max(0, Number(plan?.saving_withdrawal || 0))
-  const carryForward = Math.max(0, Number(previousPlan?.carry_forward || 0))
-  return { currency, income, carryForward, savingWithdrawal, total: income + carryForward + savingWithdrawal }
+  // The auto-created Carry from Previous Month transaction and legacy reserve-plan
+  // carry can represent the same amount; count the larger source, not both.
+  const carryForward = Math.max(transactionCarry, Math.max(0, Number(previousPlan?.carry_forward || 0)))
+  const netBalance = income - expense - saving + transactionCarry
+  const total = Math.max(0, netBalance + Math.max(0, carryForward - transactionCarry) + savingWithdrawal)
+  return { currency, income, expense, saving, transactionCarry, carryForward, savingWithdrawal, netBalance, total }
 }
 
 function previousMonthString(month: string) {
@@ -449,7 +458,7 @@ async function getMonthCloseSnapshot(db: D1Database, wsId: string, month: string
   const manualSaving = Math.max(0, Number(manualSavingRow?.manual_saving || 0))
   const totalExpense = Math.max(0, Number(expenseRow?.total_expense || 0))
   const nonPoolExpense = Math.max(0, totalExpense - totalPoolSpent)
-  const currentSurplus = Math.max(0, funding.total - totalExpense - manualSaving)
+  const currentSurplus = Math.max(0, funding.income + funding.carryForward + funding.savingWithdrawal - totalExpense - manualSaving)
   const plannedCarryForward = Math.max(0, Number(reservePlan?.carry_forward || 0))
   const splitRemaining = Math.max(0, currentSurplus - reserveDeposit - plannedCarryForward)
   return {
@@ -1429,7 +1438,7 @@ app.patch('/api/workspaces/:wsId/pools/:poolId', async (c) => {
     const projectedTotal = currentTotal - currentPoolAmount + requestedMonthAmount
     if (projectedTotal > funding.total + 0.000001) {
       return c.json({
-        error: `Pool allocation exceeds available funding (${funding.income} income + ${funding.carryForward} Carry Forward + ${funding.savingWithdrawal} Saving Reserve withdrawal = ${funding.total} ${funding.currency}).`,
+        error: `Pool allocation exceeds available funding (Net Balance ${funding.netBalance} + extra Carry Forward ${Math.max(0, funding.carryForward - Number(funding.transactionCarry || 0))} + Saving Reserve withdrawal ${funding.savingWithdrawal} = ${funding.total} ${funding.currency}).`,
         code: 'POOL_FUNDING_LIMIT',
         funding,
         projected_total: projectedTotal,
@@ -1531,7 +1540,7 @@ app.put('/api/workspaces/:wsId/pools/:poolId/month-budget', async (c) => {
   const projectedTotal = currentTotal - currentPoolAmount + allocatedAmount
   if (projectedTotal > funding.total + 0.000001) {
     return c.json({
-      error: `Pool allocation exceeds available funding (${funding.income} income + ${funding.carryForward} Carry Forward + ${funding.savingWithdrawal} Saving Reserve withdrawal = ${funding.total} ${funding.currency}).`,
+      error: `Pool allocation exceeds available funding (Net Balance ${funding.netBalance} + extra Carry Forward ${Math.max(0, funding.carryForward - Number(funding.transactionCarry || 0))} + Saving Reserve withdrawal ${funding.savingWithdrawal} = ${funding.total} ${funding.currency}).`,
       code: 'POOL_FUNDING_LIMIT',
       funding,
       projected_total: projectedTotal,
@@ -2042,16 +2051,17 @@ app.get('/api/workspaces/:wsId/summary', async (c) => {
   const totalsRow = await c.env.family_expense_portal_db
     .prepare(
       `SELECT
-         COALESCE(SUM(CASE WHEN t.entry_type = 'Income' THEN t.amount_mmk ELSE 0 END), 0) AS total_income,
+         COALESCE(SUM(CASE WHEN t.entry_type = 'Income' AND LOWER(TRIM(COALESCE(t.category, ''))) <> 'carry from previous month' THEN t.amount_mmk ELSE 0 END), 0) AS total_income,
          COALESCE(SUM(CASE WHEN t.entry_type = 'Expense' THEN t.amount_mmk ELSE 0 END), 0) AS total_expense,
-         COALESCE(SUM(CASE WHEN t.entry_type = 'Saving' THEN CASE WHEN t.category = 'Saving Withdrawal' THEN -t.amount_mmk ELSE t.amount_mmk END ELSE 0 END), 0) AS total_saving
+         COALESCE(SUM(CASE WHEN t.entry_type = 'Saving' THEN CASE WHEN t.category = 'Saving Withdrawal' THEN -t.amount_mmk ELSE t.amount_mmk END ELSE 0 END), 0) AS total_saving,
+         COALESCE(SUM(CASE WHEN t.entry_type = 'Income' AND LOWER(TRIM(COALESCE(t.category, ''))) = 'carry from previous month' THEN t.amount_mmk ELSE 0 END), 0) AS total_carry_forward
        FROM transactions t
        LEFT JOIN workspace_settings ws ON ws.workspace_id = t.workspace_id
        WHERE t.workspace_id = ? AND t.tx_month = ?
          AND COALESCE(NULLIF(UPPER(t.native_currency), 'MMK'), NULLIF(UPPER(t.currency), ''), 'MMK') = COALESCE(NULLIF(UPPER(ws.currency), ''), 'MMK')`
     )
     .bind(wsId, month)
-    .first<{ total_income: number; total_expense: number; total_saving: number }>()
+    .first<{ total_income: number; total_expense: number; total_saving: number; total_carry_forward: number }>()
 
   const manualSavingBalanceRow = await c.env.family_expense_portal_db
     .prepare(`SELECT COALESCE(SUM(CASE WHEN t.category = 'Saving Withdrawal' THEN -t.amount_mmk ELSE t.amount_mmk END), 0) AS manual_saving_balance
@@ -2089,18 +2099,19 @@ app.get('/api/workspaces/:wsId/summary', async (c) => {
     .bind(wsId, month)
     .all<any>()
 
-  const currencyTotals: Record<string, { currency: string; income: number; expense: number; saving: number; count: number; net: number; after_saving: number }> = {}
+  const currencyTotals: Record<string, { currency: string; income: number; expense: number; saving: number; carry_forward: number; count: number; net: number; after_saving: number }> = {}
   for (const row of currencyRows || []) {
     const currency = String(row.currency || 'MMK').toUpperCase()
-    if (!currencyTotals[currency]) currencyTotals[currency] = { currency, income: 0, expense: 0, saving: 0, count: 0, net: 0, after_saving: 0 }
+    if (!currencyTotals[currency]) currencyTotals[currency] = { currency, income: 0, expense: 0, saving: 0, carry_forward: 0, count: 0, net: 0, after_saving: 0 }
     const amount = Number(row.total_amount || 0)
     const count = Number(row.tx_count || 0)
     const item = currencyTotals[currency]
-    if (row.entry_type === 'Income') item.income += amount
+    if (row.entry_type === 'Income' && String(row.category || '').trim().toLowerCase() === 'carry from previous month') item.carry_forward += amount
+    else if (row.entry_type === 'Income') item.income += amount
     else if (row.entry_type === 'Saving') item.saving += row.category === 'Saving Withdrawal' ? -amount : amount
     else item.expense += amount
     item.count += count
-    item.net = item.income - item.expense
+    item.net = item.income - item.expense + item.carry_forward
     item.after_saving = item.net - item.saving
   }
 
@@ -2111,6 +2122,7 @@ app.get('/api/workspaces/:wsId/summary', async (c) => {
   const totalIncome = Number(totalsRow?.total_income || 0)
   const totalExpense = Number(totalsRow?.total_expense || 0)
   const totalSaving = Number(totalsRow?.total_saving || 0)
+  const totalCarryForward = Number(totalsRow?.total_carry_forward || 0)
   const manualSavingBalance = Math.max(0, Number(manualSavingBalanceRow?.manual_saving_balance || 0))
 
   return c.json({
@@ -2120,8 +2132,9 @@ app.get('/api/workspaces/:wsId/summary', async (c) => {
       total_income: totalIncome,
       total_expense: totalExpense,
       total_saving: totalSaving,
+      total_carry_forward: totalCarryForward,
       manual_saving_balance: manualSavingBalance,
-      net_balance: totalIncome - totalExpense - totalSaving,
+      net_balance: totalIncome - totalExpense - totalSaving + totalCarryForward,
       total_pool_allocated: totalAllocated,
       total_pool_remaining: totalPoolRemaining,
       unallocated_income: totalIncome - totalAllocated,
