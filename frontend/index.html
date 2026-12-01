@@ -7518,14 +7518,67 @@ input[type="date"]::-webkit-date-and-time-value {
       } catch (err) { toast(err.message, 'error'); }
     });
 
+    function addMonthlyBalanceAdjustments(rows) {
+      const source = Array.isArray(rows) ? [...rows] : [];
+      const grouped = new Map();
+      for (const row of source) {
+        const isoDate = normalizeIsoDate(row.tx_date || row.Date || row.date) || '';
+        const month = isoDate.slice(0, 7);
+        const currency = getTransactionCurrency(row);
+        if (!/^\d{4}-\d{2}$/.test(month)) continue;
+        const key = `${month}||${currency}`;
+        const item = grouped.get(key) || { month, currency, total: 0, sample: row };
+        const rawCashflow = row.cashflow_amount ?? row['Cashflow Amount'];
+        item.total += rawCashflow !== undefined && rawCashflow !== null
+          ? (Number(rawCashflow) || 0)
+          : Number(getExportSignedAmounts(row).cashflow || 0);
+        grouped.set(key, item);
+      }
+      for (const item of grouped.values()) {
+        if (item.total >= -0.000001) continue;
+        const adjustment = Math.abs(item.total);
+        source.push({
+          ...item.sample,
+          id: '',
+          tx_date: `${item.month}-01`,
+          Date: `${item.month}-01`,
+          member_name: 'System',
+          Member: 'System',
+          creator_email: '',
+          CreatorEmail: '',
+          entry_type: 'Balance Adjustment',
+          Type: 'Balance Adjustment',
+          pool_name: '',
+          BudgetPool: '',
+          category: 'Prior Month Deficit Carried Forward',
+          Category: 'Prior Month Deficit Carried Forward',
+          amount_mmk: 0,
+          'Amount (Entered)': 0,
+          cashflow_amount: adjustment,
+          'Cashflow Amount': adjustment,
+          saving_balance_change: 0,
+          'Saving Balance Change': 0,
+          payment_method: 'Internal Transfer',
+          PaymentMethod: 'Internal Transfer',
+          notes: '[Export Adjustment] Prior month deficit carried forward; monthly balance floored at zero',
+          Notes: '[Export Adjustment] Prior month deficit carried forward; monthly balance floored at zero',
+          currency: item.currency,
+          Currency: item.currency,
+        });
+      }
+      return source;
+    }
+
     $('adminExportTxCsvBtn')?.addEventListener('click', () => {
       const q = ($('adminTxSearch')?.value || '').trim().toLowerCase();
       const rows = (state.adminTransactions || []).filter((r) => !q || `${r.workspace_id || ''} ${r.pool_name || ''} ${r.member_name || ''} ${r.creator_email || ''} ${r.category || ''} ${r.notes || ''}`.toLowerCase().includes(q));
       if (!rows.length) { toast('No rows to export', 'error'); return; }
+      const exportRows = addMonthlyBalanceAdjustments(rows);
       const headers = ['ID', 'WorkspaceID', 'Date', 'Member', 'CreatorEmail', 'Type', 'BudgetPool', 'Category', 'Amount (Entered)', 'Cashflow Amount', 'Saving Balance Change', 'Currency', 'PaymentMethod', 'Notes'];
-      const csv = [headers.join(','), ...rows.map((r) => {
+      const csv = [headers.join(','), ...exportRows.map((r) => {
         const signed = getExportSignedAmounts(r);
-        return [r.id, r.workspace_id, normalizeIsoDate(r.tx_date) || r.tx_date, r.member_name, r.creator_email || '', r.entry_type, r.pool_name || '', r.category, r.amount_mmk, signed.cashflow, signed.savingBalance, getTransactionCurrency(r), r.payment_method || '', r.notes || '']
+        const isAdjustment = r.entry_type === 'Balance Adjustment';
+        return [r.id, r.workspace_id, normalizeIsoDate(r.tx_date) || r.tx_date, r.member_name, r.creator_email || '', r.entry_type, r.pool_name || '', r.category, r.amount_mmk, isAdjustment ? Number(r.cashflow_amount || 0) : signed.cashflow, isAdjustment ? 0 : signed.savingBalance, getTransactionCurrency(r), r.payment_method || '', r.notes || '']
           .map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',');
       })].join('\n');
       const a = document.createElement('a');
@@ -7707,11 +7760,13 @@ input[type="date"]::-webkit-date-and-time-value {
     $('exportCsvBtn').addEventListener('click', () => {
       const rows = getFilteredTransactions();
       if (!rows.length) { toast('No rows to export', 'error'); return; }
+      const exportRows = addMonthlyBalanceAdjustments(rows);
       const cur = String(state.settings?.currency || 'MMK').toUpperCase();
       const headers = ['Date', 'Member', 'Type', 'BudgetPool', 'Category', 'Amount (Entered)', 'Cashflow Amount', 'Saving Balance Change', 'Currency', 'PaymentMethod', 'Notes'];
-      const csv = [headers.join(','), ...rows.map((r) => {
+      const csv = [headers.join(','), ...exportRows.map((r) => {
         const signed = getExportSignedAmounts(r);
-        return [normalizeIsoDate(r.tx_date) || r.tx_date, r.member_name, r.entry_type, r.pool_name || '', r.category, r.amount_mmk, signed.cashflow, signed.savingBalance, r.currency || r.native_currency || cur, r.payment_method || '', r.notes || '']
+        const isAdjustment = r.entry_type === 'Balance Adjustment';
+        return [normalizeIsoDate(r.tx_date) || r.tx_date, r.member_name, r.entry_type, r.pool_name || '', r.category, r.amount_mmk, isAdjustment ? Number(r.cashflow_amount || 0) : signed.cashflow, isAdjustment ? 0 : signed.savingBalance, r.currency || r.native_currency || cur, r.payment_method || '', r.notes || '']
           .map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',');
       })].join('\n');
       const a = document.createElement('a');
