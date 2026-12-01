@@ -2517,9 +2517,10 @@ app.get('/api/workspaces/:wsId/summary', async (c) => {
   })
 })
 
-app.get('/api/receipts/*', async (c) => {
+app.get('/api/receipts/*', async (c) => app.get('/api/receipts/*', async (c) => {
   const user = c.get('user')
-  const key = c.req.path.replace('/api/receipts/', '')
+  const rawKey = c.req.path.replace(/^\/api\/receipts\//, '')
+  const key = decodeURIComponent(rawKey)
   const parts = key.split('/')
   const wsPart = parts[0]?.startsWith('ws_') ? parts[0].slice(3) : ''
 
