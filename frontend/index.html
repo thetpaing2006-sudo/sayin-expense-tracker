@@ -2350,6 +2350,8 @@ input[type="date"]::-webkit-date-and-time-value {
                 <div class="inline-form">
                   <button type="button" class="small warn-btn" id="autoBalanceDeficitsBtn">⚡ Auto-Cover Over Budget</button>
                   <button type="button" class="small" id="rolloverSurplusBtn">↪ Rollover Surplus to Next Month</button>
+                  <button type="button" class="small primary" id="saveSharedLedgerBtn" onclick="saveDirtySharedLedgers()">Save Shared Changes</button>
+                  <button type="button" class="small hidden" id="reloadSharedLedgerBtn" onclick="reloadConflictedLedgers()">Reload Shared Version</button>
                   <button type="button" class="primary" id="toggleEditAllPoolsBtn" onclick="togglePoolBulkEditMode()">Edit All Pools</button>
                   <button type="button" class="hidden" id="cancelEditAllPoolsBtn" onclick="cancelPoolBulkEditMode()">Cancel</button>
                 </div>
@@ -2499,6 +2501,7 @@ input[type="date"]::-webkit-date-and-time-value {
                     <button type="submit" class="small primary" style="width:100%; padding:10px 12px;">Apply Adjustment</button>
                   </div>
                 </form>
+                <div id="sharedLedgerStatus" class="muted" role="status" style="margin-top:8px;">Shared ledger is loading…</div>
                 <div id="poolAdjustmentLogWrap" style="margin-top: 10px;"></div>
               </div>
 
@@ -3018,6 +3021,19 @@ input[type="date"]::-webkit-date-and-time-value {
     };
 
     const selectedTxIds = new Set();
+    const dirtyLedgerKeys = new Set();
+    const ledgerRevisionByKey = new Map();
+    const conflictedLedgerKeys = new Set();
+    const loadedLedgerKeys = new Set();
+    const ledgerKey = (wsId, month) => `${String(wsId || '')}::${String(month || '')}`;
+    function updateSharedLedgerUi(message) {
+      const status = $('sharedLedgerStatus');
+      const saveBtn = $('saveSharedLedgerBtn');
+      const reloadBtn = $('reloadSharedLedgerBtn');
+      if (status) status.textContent = message || (dirtyLedgerKeys.size ? 'Unsaved changes on this device — save to share with your workspace member.' : 'Shared ledger is up to date.');
+      if (saveBtn) saveBtn.disabled = dirtyLedgerKeys.size === 0;
+      if (reloadBtn) reloadBtn.classList.toggle('hidden', conflictedLedgerKeys.size === 0);
+    }
 
     const charts = {
       sixMonthTrend: null,
@@ -3130,7 +3146,7 @@ input[type="date"]::-webkit-date-and-time-value {
       };
     }
 
-    function saveMonthLedger(wsId, month, ledgerEntry) {
+    function saveMonthLedger(wsId, month, ledgerEntry, markDirty = true) {
       const all = readFullLedger();
       const wKey = String(wsId || '');
       const mKey = String(month || '');
@@ -3141,19 +3157,86 @@ input[type="date"]::-webkit-date-and-time-value {
         updatedAt: new Date().toISOString()
       };
       writeFullLedger(all);
+      const key = ledgerKey(wsId, month);
+      if (markDirty) dirtyLedgerKeys.add(key);
+      updateSharedLedgerUi();
     }
 
     async function syncMonthLedgerToBackend(wsId, month, ledgerEntry) {
-      // No PUT endpoint/table exists on the Worker. Ledger changes are saved to
-      // localStorage by saveMonthLedger(); do not send a guaranteed 404 request.
+      // Changes are intentionally batched locally; the explicit Save button writes once.
+      dirtyLedgerKeys.add(ledgerKey(wsId, month));
+      updateSharedLedgerUi();
       return false;
     }
 
     async function hydrateMonthLedgerFromBackend(wsId, month) {
-      // The Worker pool-ledger GET route currently returns an empty placeholder,
-      // not persisted ledger data. Avoid a D1 request and use the local cache.
+      if (!wsId || !/^\d{4}-\d{2}$/.test(String(month || ''))) return getMonthLedger(wsId, month);
+      const key = ledgerKey(wsId, month);
+      // Keep local edits safe; otherwise every explicit workspace refresh checks D1 for newer shared data.
+      if (dirtyLedgerKeys.has(key)) return getMonthLedger(wsId, month);
+      const response = await apiFetch(`/api/workspaces/${encodeURIComponent(wsId)}/pool-ledger?month=${encodeURIComponent(month)}`);
+      const server = response?.data || {};
+      const local = getMonthLedger(wsId, month);
+      ledgerRevisionByKey.set(key, Number(server.revision || 0));
+      if (Number(server.revision || 0) > 0) {
+        saveMonthLedger(wsId, month, server.ledger || {}, false);
+      } else if (Object.keys(local.rollovers || {}).length || (local.adjustments || []).length) {
+        // Preserve pre-existing browser-only ledger once; user can explicitly migrate it to D1.
+        dirtyLedgerKeys.add(key);
+      }
+      loadedLedgerKeys.add(key);
+      updateSharedLedgerUi();
       return getMonthLedger(wsId, month);
     }
+
+    window.saveDirtySharedLedgers = async function() {
+      if (!dirtyLedgerKeys.size) return;
+      const btn = $('saveSharedLedgerBtn');
+      if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+      let saved = 0;
+      try {
+        for (const key of [...dirtyLedgerKeys]) {
+          const [wsId, month] = key.split('::');
+          const ledger = getMonthLedger(wsId, month);
+          const response = await apiFetch(`/api/workspaces/${encodeURIComponent(wsId)}/pool-ledger`, {
+            method: 'PUT', body: JSON.stringify({ month, expected_revision: Number(ledgerRevisionByKey.get(key) || 0), ledger })
+          });
+          ledgerRevisionByKey.set(key, Number(response?.data?.revision || 0));
+          dirtyLedgerKeys.delete(key);
+          conflictedLedgerKeys.delete(key);
+          saved++;
+        }
+        toast(`Saved ${saved} shared ledger update(s)`, 'success');
+      } catch (err) {
+        if (err?.message?.includes('newer shared ledger') || err?.message?.includes('revision conflict')) {
+          for (const key of dirtyLedgerKeys) conflictedLedgerKeys.add(key);
+          updateSharedLedgerUi('Conflict: a newer shared ledger exists. Reload the shared version before editing/saving again.');
+        }
+        toast(err.message || 'Shared ledger save failed', 'error');
+      } finally {
+        if (btn) btn.textContent = 'Save Shared Changes';
+        updateSharedLedgerUi();
+      }
+    };
+
+    window.reloadConflictedLedgers = async function() {
+      if (!conflictedLedgerKeys.size) return;
+      if (!confirm('Reload the server version? Unsaved local changes for these ledger months will be discarded.')) return;
+      try {
+        for (const key of [...conflictedLedgerKeys]) {
+          const [wsId, month] = key.split('::');
+          const response = await apiFetch(`/api/workspaces/${encodeURIComponent(wsId)}/pool-ledger?month=${encodeURIComponent(month)}`);
+          const server = response?.data || {};
+          saveMonthLedger(wsId, month, server.ledger || {}, false);
+          ledgerRevisionByKey.set(key, Number(server.revision || 0));
+          dirtyLedgerKeys.delete(key);
+          conflictedLedgerKeys.delete(key);
+          loadedLedgerKeys.add(key);
+        }
+        updateSharedLedgerUi();
+        await loadWorkspaceDetails();
+      } catch (err) { toast(err.message || 'Could not reload shared ledger', 'error'); }
+    };
 
     function getNextMonthStr(ym) {
       const parts = String(ym || new Date().toISOString().slice(0, 7)).split('-');
@@ -4681,11 +4764,13 @@ input[type="date"]::-webkit-date-and-time-value {
       renderFormOptions(); renderPoolManager(); renderDashboard(); renderHomeSummary();
     });
 
-    $('rolloverSurplusBtn')?.addEventListener('click', () => {
+    $('rolloverSurplusBtn')?.addEventListener('click', async () => {
       const pools = getNormalizedPoolsForMonth();
       const surplusPools = pools.filter((p) => Number(p.remaining_balance || 0) > 0);
       if (!surplusPools.length) { toast('နောက်လသို့ ပေါင်းထည့်ရန် လက်ကျန်ပိုငွေ မရှိပါ', 'info'); return; }
       const nextMonth = getNextMonthStr(state.month);
+      try { await hydrateMonthLedgerFromBackend(state.wsId, nextMonth); }
+      catch (err) { toast(err.message || 'Could not load next month shared ledger', 'error'); return; }
       const totalSurplus = surplusPools.reduce((acc, p) => acc + Number(p.remaining_balance || 0), 0);
       if (!confirm(`${state.month} မှ ပိုထွက်ငွေ စုစုပေါင်း ${fmtNum(totalSurplus)} ကို ${nextMonth} ၏ Pool Budget များထဲသို့ Rollover ပေါင်းထည့်မလား?`)) return;
       const nextLedger = getMonthLedger(state.wsId, nextMonth);
