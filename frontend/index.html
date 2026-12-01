@@ -3144,41 +3144,15 @@ input[type="date"]::-webkit-date-and-time-value {
     }
 
     async function syncMonthLedgerToBackend(wsId, month, ledgerEntry) {
-      if (!wsId || !month) return false;
-      try {
-        await apiFetch(`/api/workspaces/${encodeURIComponent(wsId)}/pool-ledger?month=${encodeURIComponent(month)}`, {
-          method: 'PUT',
-          body: JSON.stringify({
-            month,
-            rollovers: ledgerEntry?.rollovers || {},
-            adjustments: ledgerEntry?.adjustments || []
-          })
-        });
-        return true;
-      } catch {
-        // Backend pool-ledger route is optional until deployed; local cache remains active
-        return false;
-      }
+      // No PUT endpoint/table exists on the Worker. Ledger changes are saved to
+      // localStorage by saveMonthLedger(); do not send a guaranteed 404 request.
+      return false;
     }
 
     async function hydrateMonthLedgerFromBackend(wsId, month) {
-      if (!wsId || !month) return getMonthLedger(wsId, month);
-      const localEntry = getMonthLedger(wsId, month);
-      try {
-        const res = await apiFetch(`/api/workspaces/${encodeURIComponent(wsId)}/pool-ledger?month=${encodeURIComponent(month)}`);
-        const remote = res?.data || res;
-        if (remote && (remote.rollovers || Array.isArray(remote.adjustments))) {
-          const merged = {
-            rollovers: remote.rollovers && typeof remote.rollovers === 'object' ? remote.rollovers : localEntry.rollovers,
-            adjustments: Array.isArray(remote.adjustments) ? remote.adjustments : localEntry.adjustments
-          };
-          saveMonthLedger(wsId, month, merged);
-          return merged;
-        }
-      } catch {
-        // Keep local ledger when endpoint returns 404/unimplemented
-      }
-      return localEntry;
+      // The Worker pool-ledger GET route currently returns an empty placeholder,
+      // not persisted ledger data. Avoid a D1 request and use the local cache.
+      return getMonthLedger(wsId, month);
     }
 
     function getNextMonthStr(ym) {
@@ -3519,12 +3493,12 @@ input[type="date"]::-webkit-date-and-time-value {
 
       if (target === 'home') renderHomeSummary();
       else if (target === 'dashboard') {
+        // Data is loaded at sign-in/workspace/month changes and after mutations.
+        // Tab navigation only re-renders cached state; use Refresh for an explicit sync.
         syncSlicerButtons();
         renderDashboard();
-        if (state.wsId) { try { await loadWorkspaceDetails(); } catch (err) { toast(err.message, 'error'); } }
       } else if (target === 'transactions') {
         renderTransactions();
-        if (state.wsId) { try { await loadWorkspaceDetails(); } catch (err) { toast(err.message, 'error'); } }
       } else if (target === 'workspace') renderPoolManager();
       else if (target === 'admin') await loadFullAdminConsole();
     }
@@ -3662,13 +3636,12 @@ input[type="date"]::-webkit-date-and-time-value {
         const neededMonths = getNeededMonthsForPeriod(state.periodMode, state.month, state.anchorDate);
         const extraMonths = neededMonths.filter((ym) => ym !== state.month);
 
-        const [setRes, catRes, txRes, sumRes, memRes, poolRes, poolHistoryRes, ...restResults] = await Promise.all([
+        const [setRes, catRes, txRes, sumRes, memRes, poolHistoryRes, ...restResults] = await Promise.all([
           apiFetch(`/api/workspaces/${ws}/settings${bust ? '?' + bust.slice(1) : ''}`),
           apiFetch(`/api/workspaces/${ws}/categories${bust ? '?' + bust.slice(1) : ''}`),
           apiFetch(`/api/workspaces/${ws}/transactions?month=${m}${bust}`),
           apiFetch(`/api/workspaces/${ws}/summary?month=${m}${bust}`),
           apiFetch(`/api/workspaces/${ws}/members${bust ? '?' + bust.slice(1) : ''}`),
-          apiFetch(`/api/workspaces/${ws}/pools?month=${m}${bust}`),
           apiFetch(`/api/workspaces/${ws}/reserve-history?month=${m}${bust}`).catch(() => ({ data: [] })),
           ...prevFiveMonths.map((pm) =>
             apiFetch(`/api/workspaces/${ws}/summary?month=${encodeURIComponent(pm)}${bust}`).catch(() => ({
@@ -3690,7 +3663,21 @@ input[type="date"]::-webkit-date-and-time-value {
         state.transactions = (txRes.data || []).filter((t) => { const tm = getMonthFromDate(t.tx_date); return !tm || tm === state.month; });
         state.summary = sumRes.summary || { total_income: 0, total_expense: 0, total_saving: 0, net_balance: 0, total_pool_allocated: 0, total_pool_remaining: 0, unallocated_income: 0 };
         state.categorySummary = sumRes.categories || [];
-        state.pools = poolRes.data || sumRes.pools || [];
+        const previousMonthForPools = getPreviousMonthStr(state.month);
+        const previousMonthSummaryIndex = prevFiveMonths.indexOf(previousMonthForPools);
+        const previousMonthPools = previousMonthSummaryIndex >= 0 ? (prevSumResults[previousMonthSummaryIndex]?.pools || []) : [];
+        const previousPoolsByName = new Map(previousMonthPools.map((pool) => [String(pool.pool_name), pool]));
+        state.pools = (sumRes.pools || []).map((pool) => {
+          const previous = previousPoolsByName.get(String(pool.pool_name));
+          return {
+            ...pool,
+            previous_month: previousMonthForPools,
+            previous_allocated_amount: Number(previous?.allocated_amount ?? previous?.available_budget ?? 0),
+            previous_spent_amount: Number(previous?.spent_amount || 0),
+            previous_remaining_balance: Number(previous?.remaining_balance || 0),
+            suggested_allocation: Math.max(0, Number(previous?.spent_amount || 0))
+          };
+        });
         state.poolBalanceHistory = Array.isArray(poolHistoryRes?.data) ? poolHistoryRes.data : [];
 
         const poolsByMonthMap = {};
