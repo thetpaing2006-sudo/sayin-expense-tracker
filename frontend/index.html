@@ -6145,7 +6145,7 @@ input[type="date"]::-webkit-date-and-time-value {
         if (!map.has(currency)) map.set(currency, { currency, income: 0, expense: 0, saving: 0, count: 0 });
         const row = map.get(currency);
         if (tx.entry_type === 'Income') row.income += amount;
-        else if (tx.entry_type === 'Saving') row.saving += amount;
+        else if (tx.entry_type === 'Saving') row.saving += getSignedSavingAmount(tx);
         else row.expense += amount;
         row.count += 1;
       }
@@ -6188,7 +6188,7 @@ input[type="date"]::-webkit-date-and-time-value {
       if ($('kpiIncomeLabel')) $('kpiIncomeLabel').textContent = `Total Income (${cur}) ${modeSuffix}`;
       if ($('kpiPoolAllocLabel')) $('kpiPoolAllocLabel').textContent = `Total Pool Budget (${cur}) ${modeSuffix}`;
       if ($('kpiExpenseLabel')) $('kpiExpenseLabel').textContent = `Total Expense (${cur}) ${modeSuffix}`;
-      if ($('kpiSavingLabel')) $('kpiSavingLabel').textContent = `Total Saving (${cur}) ${modeSuffix}`;
+      if ($('kpiSavingLabel')) $('kpiSavingLabel').textContent = `Net Saving (${cur}) ${modeSuffix}`;
       if ($('kpiPoolRemLabel')) $('kpiPoolRemLabel').textContent = `Remaining Balance (${cur}) ${modeSuffix}`;
       if ($('cashflowPeriodTag')) $('cashflowPeriodTag').textContent = periodLabel;
       if ($('catSummaryTitle')) $('catSummaryTitle').textContent = `Category Breakdown (${periodLabel})`;
@@ -6209,7 +6209,7 @@ input[type="date"]::-webkit-date-and-time-value {
       $('kpiPoolAllocated').textContent = `${fmtNum(totalAllocated)} ${cur}`;
       $('kpiExpense').textContent = `${fmtNum(displayExpense)} ${cur}`;
       if ($('kpiSaving')) $('kpiSaving').textContent = `${fmtNum(displaySaving)} ${cur}`;
-      if ($('kpiSavingSub')) $('kpiSavingSub').textContent = 'Monthly flow · includes Saving Reserve movement';
+      if ($('kpiSavingSub')) $('kpiSavingSub').textContent = 'Saving deposits − withdrawals for this period';
       const savingCard = $('kpiSavingCard');
       if (savingCard) {
         const openSavingTransactions = () => {
