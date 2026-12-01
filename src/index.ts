@@ -1974,7 +1974,7 @@ async function applyRetroactiveReconciliation(
     )
     .bind(wsId, nextMonth, cur)
     .all<{ id: number; amount_mmk: number; notes: string | null }>()
-  const nextCarryList = nextCarryRows.results || []
+  const nextCarryList = nextMonthCarryRows.results || []
   const currentNextCarry = nextCarryList.reduce((acc, r) => acc + Math.max(0, Number(r.amount_mmk || 0)), 0)
 
   if (currentNextCarry > newCarry + 0.000001) {
