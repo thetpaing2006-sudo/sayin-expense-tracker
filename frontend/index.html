@@ -5107,9 +5107,10 @@ input[type="date"]::-webkit-date-and-time-value {
         if (!isWorkspaceCurrencyTransaction(tx)) continue;
         const amt = Number(tx.amount_mmk || 0);
         const type = tx.entry_type;
-        // Carry to Next Month closes the source month's remaining balance;
-        // the paired Carry from Previous Month opens it in the next month.
-        if (isCarryForwardIncome(tx)) totalCarryForward += amt;
+        // Carry rows are internal transfers, not actual expense/income:
+        // source month adds the carried amount back; destination month spends it.
+        if (isCarryToNextMonth(tx)) { totalCarryForward += amt; continue; }
+        if (isCarryForwardIncome(tx)) { totalCarryForward -= amt; continue; }
         else if (type === 'Income') totalIncome += amt;
         else if (type === 'Saving') totalSaving += getSignedSavingAmount(tx);
         else totalExpense += amt;
@@ -5209,7 +5210,8 @@ input[type="date"]::-webkit-date-and-time-value {
           if (!isWorkspaceCurrencyTransaction(tx)) continue;
           const amt = Number(tx.amount_mmk || 0);
           const type = tx.entry_type;
-          if (isCarryForwardIncome(tx)) totalCarryForward += amt;
+          if (isCarryToNextMonth(tx)) { totalCarryForward += amt; continue; }
+          if (isCarryForwardIncome(tx)) { totalCarryForward -= amt; continue; }
           else if (type === 'Income') totalIncome += amt;
           else if (type === 'Saving') totalSaving += getSignedSavingAmount(tx);
           else totalExpense += amt;
@@ -6405,6 +6407,7 @@ input[type="date"]::-webkit-date-and-time-value {
       if (!tbody) return;
       const map = new Map();
       for (const tx of txList || []) {
+        if (isCarryToNextMonth(tx) || isCarryForwardIncome(tx)) continue;
         const name = tx.member_name || 'Unknown';
         if (!map.has(name)) map.set(name, { member: name, income: 0, expense: 0, saving: 0, count: 0 });
         const item = map.get(name);
@@ -6436,7 +6439,8 @@ input[type="date"]::-webkit-date-and-time-value {
         if (!Number.isFinite(amount) || amount <= 0) continue;
         if (!map.has(currency)) map.set(currency, { currency, income: 0, expense: 0, saving: 0, carryForward: 0, count: 0 });
         const row = map.get(currency);
-        if (isCarryForwardIncome(tx)) row.carryForward += amount;
+        if (isCarryToNextMonth(tx)) row.carryForward += amount;
+        else if (isCarryForwardIncome(tx)) row.carryForward -= amount;
         else if (tx.entry_type === 'Income') row.income += amount;
         else if (tx.entry_type === 'Saving') row.saving += getSignedSavingAmount(tx);
         else row.expense += amount;
@@ -7797,12 +7801,12 @@ input[type="date"]::-webkit-date-and-time-value {
       const isCarryToNext = category === 'carry to next month';
       const isCarryFromPrevious = category === 'carry from previous month';
       return {
-        // Carry to Next Month closes the source-month balance; the paired row
-        // is positive carry-in in the destination month.
+        // Carry rows are internal transfers: source is positive and the
+        // destination settlement is negative.
         cashflow: isCarryToNext
-          ? -amount
+          ? amount
           : isCarryFromPrevious
-            ? amount
+            ? -amount
             : type === 'income' || isSavingWithdrawal ? amount : type === 'expense' || type === 'saving' ? -amount : amount,
         savingBalance: type === 'saving' ? (isSavingWithdrawal ? -amount : amount) : 0,
       };
@@ -8130,6 +8134,7 @@ input[type="date"]::-webkit-date-and-time-value {
         let grandTotal = 0;
 
         (rows || []).forEach((tx) => {
+          if (isCarryToNextMonth(tx) || isCarryForwardIncome(tx)) return;
           // Category totals and detail rows are for the workspace currency only.
           // A THB/USD/SGD transaction must never be shown as an MMK category item.
           if (typeof isWorkspaceCurrencyTransaction === 'function' && !isWorkspaceCurrencyTransaction(tx)) return;
@@ -8167,8 +8172,8 @@ input[type="date"]::-webkit-date-and-time-value {
 
       function getBalanceImpact(tx) {
         const amount = Math.max(0, Number(tx?.amount_mmk || 0));
-        if (isCarryToNextMonth(tx)) return -amount;
-        if (isCarryForwardIncome(tx)) return amount;
+        if (isCarryToNextMonth(tx)) return amount;
+        if (isCarryForwardIncome(tx)) return -amount;
         if (tx?.entry_type === 'Income') return amount;
         if (tx?.entry_type === 'Expense') return -amount;
         if (tx?.entry_type === 'Saving') return -getSignedSavingAmount(tx);
@@ -8395,7 +8400,7 @@ input[type="date"]::-webkit-date-and-time-value {
           return { title: `Income by Category (${state.month})`, meta: `${rows.length} items · Total: ${fmtNum(sum)} ${cur}`, mode: 'cat_tx', rows, cur, txType: 'Income' };
         }
         if (cardKey === 'home:expense') {
-          const rows = getHomeOrMonthTx().filter((t) => t.entry_type === 'Expense');
+            const rows = getHomeOrMonthTx().filter((t) => t.entry_type === 'Expense' && !isCarryToNextMonth(t));
           const sum = rows.reduce((a, b) => a + Number(b.amount_mmk || 0), 0);
           return { title: `Expense by Category (${state.month})`, meta: `${rows.length} items · Total: ${fmtNum(sum)} ${cur}`, mode: 'cat_tx', rows, cur, txType: 'Expense' };
         }
@@ -8432,7 +8437,7 @@ input[type="date"]::-webkit-date-and-time-value {
             return { title: `Allocated Budget Pools (${periodLabel})`, meta: `${pools.length} pools · Total Budget: ${fmtNum(sum)} ${cur}`, mode: 'pools', pools, rows: txList, cur };
           }
           if (cardKey === 'dash:expense') {
-            const rows = txList.filter((t) => t.entry_type === 'Expense');
+            const rows = txList.filter((t) => t.entry_type === 'Expense' && !isCarryToNextMonth(t));
             const sum = rows.reduce((a, b) => a + Number(b.amount_mmk || 0), 0);
             return { title: `Total Expense by Category (${periodLabel})`, meta: `${rows.length} items · ${fmtNum(sum)} ${cur}`, mode: 'cat_tx', rows, cur, txType: 'Expense' };
           }
