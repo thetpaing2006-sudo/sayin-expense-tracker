@@ -358,7 +358,7 @@ async function getPoolFundingLimit(db: D1Database, wsId: string, month: string) 
   const totalsRow = await db
     .prepare(
       `SELECT COALESCE(SUM(CASE WHEN t.entry_type = 'Income' AND LOWER(TRIM(COALESCE(t.category, ''))) <> 'carry from previous month' THEN t.amount_mmk ELSE 0 END), 0) AS total_income,
-              COALESCE(SUM(CASE WHEN t.entry_type = 'Expense' AND NOT (t.category = 'Carry to Next Month' AND COALESCE(t.notes, '') NOT LIKE '[Sayin Carry Forward]%') THEN t.amount_mmk ELSE 0 END), 0) AS total_expense,
+              COALESCE(SUM(CASE WHEN t.entry_type = 'Expense' THEN t.amount_mmk ELSE 0 END), 0) AS total_expense,
               COALESCE(SUM(CASE WHEN t.entry_type = 'Saving' THEN CASE WHEN t.category = 'Saving Withdrawal' THEN -t.amount_mmk ELSE t.amount_mmk END ELSE 0 END), 0) AS total_saving,
               COALESCE(SUM(CASE WHEN t.entry_type = 'Income' AND LOWER(TRIM(COALESCE(t.category, ''))) = 'carry from previous month' THEN t.amount_mmk ELSE 0 END), 0) AS transaction_carry
        FROM transactions t
@@ -2286,7 +2286,7 @@ app.get('/api/workspaces/:wsId/summary', async (c) => {
     .prepare(
       `SELECT
          COALESCE(SUM(CASE WHEN t.entry_type = 'Income' AND LOWER(TRIM(COALESCE(t.category, ''))) <> 'carry from previous month' THEN t.amount_mmk ELSE 0 END), 0) AS total_income,
-         COALESCE(SUM(CASE WHEN t.entry_type = 'Expense' AND NOT (t.category = 'Carry to Next Month' AND COALESCE(t.notes, '') NOT LIKE '[Sayin Carry Forward]%') THEN t.amount_mmk ELSE 0 END), 0) AS total_expense,
+         COALESCE(SUM(CASE WHEN t.entry_type = 'Expense' THEN t.amount_mmk ELSE 0 END), 0) AS total_expense,
          COALESCE(SUM(CASE WHEN t.entry_type = 'Saving' THEN CASE WHEN t.category = 'Saving Withdrawal' THEN -t.amount_mmk ELSE t.amount_mmk END ELSE 0 END), 0) AS total_saving,
          COALESCE(SUM(CASE WHEN t.entry_type = 'Income' AND LOWER(TRIM(COALESCE(t.category, ''))) = 'carry from previous month' THEN t.amount_mmk ELSE 0 END), 0) AS total_carry_forward
        FROM transactions t
