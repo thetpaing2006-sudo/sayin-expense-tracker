@@ -146,6 +146,20 @@ async function ensureBudgetPoolSchema(db: D1Database) {
 
   await db
     .prepare(
+      `CREATE TABLE IF NOT EXISTS budget_pool_ledgers (
+         workspace_id TEXT NOT NULL,
+         tx_month TEXT NOT NULL,
+         ledger_json TEXT NOT NULL DEFAULT '{}',
+         revision INTEGER NOT NULL DEFAULT 1,
+         updated_by INTEGER,
+         updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+         PRIMARY KEY(workspace_id, tx_month)
+       )`
+    )
+    .run()
+
+  await db
+    .prepare(
       `CREATE TABLE IF NOT EXISTS month_closings (
          id INTEGER PRIMARY KEY AUTOINCREMENT,
          workspace_id TEXT NOT NULL,
@@ -1047,25 +1061,61 @@ app.get('/api/workspaces/:wsId/pool-ledger', async (c) => {
   const user = c.get('user')
   const wsId = String(c.req.param('wsId') || '').trim()
   const month = String(c.req.query('month') || '').trim()
-
-  if (!wsId) {
-    return c.json({ error: 'Workspace ID is required' }, 400)
-  }
-
-  if (!(await hasWorkspaceAccess(c.env.family_expense_portal_db, wsId, user))) {
-    return c.json({ error: 'Forbidden' }, 403)
-  }
-
+  if (!wsId || !/^\d{4}-\d{2}$/.test(month)) return c.json({ error: 'Valid workspace and month are required' }, 400)
+  if (!(await hasWorkspaceAccess(c.env.family_expense_portal_db, wsId, user))) return c.json({ error: 'Forbidden' }, 403)
   await ensureBudgetPoolSchema(c.env.family_expense_portal_db)
+  const row = await c.env.family_expense_portal_db
+    .prepare('SELECT ledger_json, revision, updated_by, updated_at FROM budget_pool_ledgers WHERE workspace_id = ? AND tx_month = ?')
+    .bind(wsId, month)
+    .first<{ ledger_json: string; revision: number; updated_by: number | null; updated_at: string }>()
+  let ledger: { rollovers: Record<string, number>; adjustments: any[] } = { rollovers: {}, adjustments: [] }
+  if (row?.ledger_json) {
+    try {
+      const parsed = JSON.parse(row.ledger_json)
+      ledger = {
+        rollovers: parsed?.rollovers && typeof parsed.rollovers === 'object' && !Array.isArray(parsed.rollovers) ? parsed.rollovers : {},
+        adjustments: Array.isArray(parsed?.adjustments) ? parsed.adjustments : [],
+      }
+    } catch { /* Return an empty ledger for malformed legacy JSON. */ }
+  }
+  return c.json({ data: { workspace_id: wsId, month, ledger, revision: Number(row?.revision || 0), updated_by: row?.updated_by || null, updated_at: row?.updated_at || null } })
+})
 
-  return c.json({
-    data: {
-      workspace_id: wsId,
-      month,
-      rollovers: {},
-      adjustments: [],
-    },
-  })
+app.put('/api/workspaces/:wsId/pool-ledger', async (c) => {
+  const user = c.get('user')
+  const wsId = String(c.req.param('wsId') || '').trim()
+  if (!wsId || !(await hasWorkspaceAccess(c.env.family_expense_portal_db, wsId, user))) return c.json({ error: 'Forbidden' }, 403)
+  await ensureBudgetPoolSchema(c.env.family_expense_portal_db)
+  const body = await c.req.json().catch(() => ({}))
+  const month = String(body.month || '').trim()
+  const expectedRevision = Number(body.expected_revision)
+  const rawLedger = body.ledger || body
+  if (!/^\d{4}-\d{2}$/.test(month) || !Number.isSafeInteger(expectedRevision) || expectedRevision < 0) {
+    return c.json({ error: 'Valid month and expected_revision are required' }, 400)
+  }
+  const rollovers = rawLedger?.rollovers && typeof rawLedger.rollovers === 'object' && !Array.isArray(rawLedger.rollovers) ? rawLedger.rollovers : {}
+  const adjustments = Array.isArray(rawLedger?.adjustments) ? rawLedger.adjustments : []
+  const ledgerJson = JSON.stringify({ rollovers, adjustments })
+  if (ledgerJson.length > 200_000) return c.json({ error: 'Pool ledger is too large' }, 413)
+
+  const db = c.env.family_expense_portal_db
+  const result = await db.prepare(`
+    INSERT INTO budget_pool_ledgers (workspace_id, tx_month, ledger_json, revision, updated_by, updated_at)
+    VALUES (?, ?, ?, 1, ?, datetime('now'))
+    ON CONFLICT(workspace_id, tx_month) DO UPDATE SET
+      ledger_json = excluded.ledger_json,
+      revision = budget_pool_ledgers.revision + 1,
+      updated_by = excluded.updated_by,
+      updated_at = datetime('now')
+    WHERE budget_pool_ledgers.revision = ?
+  `).bind(wsId, month, ledgerJson, user.id, expectedRevision).run()
+
+  const row = await db.prepare('SELECT ledger_json, revision, updated_by, updated_at FROM budget_pool_ledgers WHERE workspace_id = ? AND tx_month = ?')
+    .bind(wsId, month).first<{ ledger_json: string; revision: number; updated_by: number | null; updated_at: string }>()
+  const currentLedger = (() => { try { return JSON.parse(row?.ledger_json || '{}') } catch { return {} } })()
+  const data = { workspace_id: wsId, month, ledger: { rollovers: currentLedger.rollovers || {}, adjustments: Array.isArray(currentLedger.adjustments) ? currentLedger.adjustments : [] }, revision: Number(row?.revision || 0), updated_by: row?.updated_by || null, updated_at: row?.updated_at || null }
+  if (Number(result.meta.changes || 0) === 0) return c.json({ error: 'A newer shared ledger exists. Reload it before saving your changes.', code: 'LEDGER_REVISION_CONFLICT', data }, 409)
+  return c.json({ success: true, data })
 })
 
 // Budget Pools Endpoints
