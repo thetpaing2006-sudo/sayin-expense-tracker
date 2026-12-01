@@ -6202,7 +6202,9 @@ input[type="date"]::-webkit-date-and-time-value {
       const displayIncome = baseRow.income;
       const displayExpense = baseRow.expense;
       const displaySaving = baseRow.saving;
-      const displayNet = baseRow.net;
+      // The spendable balance must include movements into/out of Savings.
+      // A Saving Withdrawal is negative saving, so it increases afterSaving.
+      const displayNet = baseRow.afterSaving;
       $('kpiIncome').textContent = `${fmtNum(displayIncome)} ${cur}`;
       $('kpiPoolAllocated').textContent = `${fmtNum(totalAllocated)} ${cur}`;
       $('kpiExpense').textContent = `${fmtNum(displayExpense)} ${cur}`;
@@ -6237,7 +6239,7 @@ input[type="date"]::-webkit-date-and-time-value {
       }
       if ($('kpiNetBalanceSub')) {
         const afterSaving = baseRow.afterSaving;
-        $('kpiNetBalanceSub').textContent = displaySaving > 0 ? `After Saving (${fmtNum(displaySaving)}): ${fmtNum(afterSaving)} ${cur}` : 'Income − Expense';
+        $('kpiNetBalanceSub').textContent = `Income − Expense − Saving: ${fmtNum(afterSaving)} ${cur}`;
       }
       if ($('kpiPoolAllocSub')) {
         $('kpiPoolAllocSub').textContent = unalloc >= 0 ? `Unallocated: ${fmtNum(unalloc)} ${cur}` : `Over income by ${fmtNum(Math.abs(unalloc))} ${cur}`;
