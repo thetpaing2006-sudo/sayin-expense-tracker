@@ -2159,6 +2159,8 @@ app.post('/api/workspaces/:wsId/transactions', async (c) => {
       : await c.req.parseBody().catch(() => ({}))
 
     const txDate = String(body.tx_date || '').trim()
+    const rawTxDatetime = String(body.tx_datetime || '').trim()
+    const txDatetime = rawTxDatetime || `${txDate}T00:00:00`
     const txMonth = txDate.slice(0, 7)
     const memberName = String(body.member_name || '').trim()
     const entryType = String(body.entry_type || 'Expense').trim()
@@ -2217,10 +2219,10 @@ app.post('/api/workspaces/:wsId/transactions', async (c) => {
     const result = await c.env.family_expense_portal_db
       .prepare(
         `INSERT INTO transactions
-         (workspace_id, user_id, tx_date, member_name, entry_type, category, amount_mmk, currency, payment_method, notes, receipt_key, pool_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         (workspace_id, user_id, tx_date, tx_datetime, member_name, entry_type, category, amount_mmk, currency, payment_method, notes, receipt_key, pool_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .bind(wsId, user.id, txDate, memberName, entryType, category, amountMmk, currency, paymentMethod, notes, receiptKey, poolId)
+      .bind(wsId, user.id, txDate, txDatetime, memberName, entryType, category, amountMmk, currency, paymentMethod, notes, receiptKey, poolId)
       .run()
 
     if (/^\d{4}-\d{2}$/.test(retroSettlementMonth) && retroSettlementMonth > txMonth && entryType === 'Expense') {
