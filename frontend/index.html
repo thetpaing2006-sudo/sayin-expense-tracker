@@ -8987,7 +8987,27 @@ const apiCache = new Map();
         bindAllCardGrids();
       }
     })();
+function formatTxDateTimeForTable(tx) {
+  const raw = tx?.tx_datetime || '';
+  if (!raw) {
+    // Fallback for older rows before tx_datetime existed
+    return tx?.tx_date || '-';
+  }
 
+  // Handle "YYYY-MM-DD HH:mm:ss" or ISO string cleanly
+  const normalized = String(raw).includes('T') ? raw : String(raw).replace(' ', 'T');
+  const d = new Date(normalized);
+  if (Number.isNaN(d.getTime())) return String(raw);
+
+  return d.toLocaleString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
+}
   </script>
 </body>
 </html>
