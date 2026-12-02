@@ -4798,12 +4798,17 @@ input[type="date"]::-webkit-date-and-time-value {
       const carryForward = Math.max(transactionCarry, openingCarryForward);
       const netBalance = Number(vm.netBalance ?? (income - Number(vm.totalExpense || 0) - Number(vm.totalSaving || 0) + transactionCarry));
       const extraCarryForward = Math.max(0, carryForward - transactionCarry);
-      const savingWithdrawal = Math.max(0, Number(plan.savingWithdrawal || 0));
+      const reserveWithdrawal = Math.max(0, Number(plan.savingWithdrawal || 0));
+      // Saving withdrawals may be recorded either as a Saving transaction
+      // (negative signed saving amount) or in the reserve plan. Count both
+      // sources without making the same reserve withdrawal count twice.
+      const transactionSavingWithdrawal = Math.max(0, -Number(vm.totalSaving || 0));
+      const savingWithdrawal = Math.max(reserveWithdrawal, transactionSavingWithdrawal);
       // Pool allocations are envelopes funded by cash inflows. Expenses are
       // tracked against those envelopes and must not be subtracted again
       // when validating the total allocation.
       const allocationFunding = Math.max(0, income + carryForward + savingWithdrawal);
-      return { income, carryForward, transactionCarry, extraCarryForward, netBalance, savingWithdrawal, allocationFunding, total: allocationFunding };
+      return { income, carryForward, transactionCarry, extraCarryForward, netBalance, reserveWithdrawal, transactionSavingWithdrawal, savingWithdrawal, allocationFunding, total: allocationFunding };
     }
 
     function updateNewPoolFundingPreview() {
@@ -4869,15 +4874,15 @@ input[type="date"]::-webkit-date-and-time-value {
       if ($('poolMgrTotalBudget')) $('poolMgrTotalBudget').textContent = `${fmtNum(totalBudget)} ${cur}`;
       if ($('poolMgrTotalBudgetSub')) $('poolMgrTotalBudgetSub').textContent = `${pools.length} active pools (${state.month})`;
       const funding = getPoolFundingSnapshot();
-      if ($('poolMgrTotalBudgetSub')) $('poolMgrTotalBudgetSub').textContent = `${pools.length} active pools · Available pool funding: ${fmtNum(funding.total)} ${cur} (Income ${fmtNum(funding.income)} + Carry ${fmtNum(funding.carryForward)} + Reserve ${fmtNum(funding.savingWithdrawal)})`;
+      if ($('poolMgrTotalBudgetSub')) $('poolMgrTotalBudgetSub').textContent = `${pools.length} active pools · Available pool funding: ${fmtNum(funding.total)} ${cur} (Income ${fmtNum(funding.income)} + Carry ${fmtNum(funding.carryForward)} + Saving Withdraw ${fmtNum(funding.transactionSavingWithdrawal)} + Reserve ${fmtNum(funding.reserveWithdrawal)})`;
       if ($('poolMgrIncome')) {
         $('poolMgrIncome').textContent = `${fmtNum(funding.netBalance)} ${cur}`;
         $('poolMgrIncome').className = `val ${funding.netBalance < 0 ? 'exp' : 'inc'}`;
       }
-      if ($('poolMgrReserveFunding')) $('poolMgrReserveFunding').textContent = `${fmtNum(funding.savingWithdrawal)} ${cur}`;
+      if ($('poolMgrReserveFunding')) $('poolMgrReserveFunding').textContent = `${fmtNum(funding.reserveWithdrawal)} ${cur}`;
       const configuredBudget = Math.max(0, Number(poolVm.rawTotalAllocated ?? totalBudget));
       const additionalSavingNeeded = Math.max(0, configuredBudget - funding.total);
-      const baseFundingWithoutReserve = Math.max(0, funding.total - funding.savingWithdrawal);
+      const baseFundingWithoutReserve = Math.max(0, funding.total - funding.reserveWithdrawal);
       const fundingAlert = $('poolFundingAlert');
       const fundingAlertText = $('poolFundingAlertText');
       const savingAllowLabel = $('poolSavingAllowLabel');
@@ -5028,7 +5033,7 @@ input[type="date"]::-webkit-date-and-time-value {
       const currentPlan = getCashReservePlan(state.wsId, state.month);
       funding = getPoolFundingSnapshot();
       const originalReservePlan = { ...currentPlan };
-      const fundingBeforeReserve = Math.max(0, funding.total - funding.savingWithdrawal);
+      const fundingBeforeReserve = Math.max(0, funding.total - funding.reserveWithdrawal);
       const requiredWithdrawal = Math.max(Number(currentPlan.savingWithdrawal || 0), draftTotal - fundingBeforeReserve, 0);
       const additionalWithdrawal = Math.max(0, requiredWithdrawal - Number(currentPlan.savingWithdrawal || 0));
       const openingReserve = Math.max(0, Number(currentPlan.openingReserveBalance || 0));
@@ -5276,7 +5281,7 @@ input[type="date"]::-webkit-date-and-time-value {
       const transactionNetBalance = Math.max(0, rawNetBalance);
       const planCarryForward = Math.max(0, Number(getCashReservePlan(state.wsId, getPreviousMonthStr(targetMonth)).carryForward || 0));
       const effectiveCarryForward = Math.max(totalCarryForward, planCarryForward);
-      const fundingLimit = Math.max(0, totalIncome + effectiveCarryForward + Math.max(0, Number(getCashReservePlan(state.wsId, targetMonth).savingWithdrawal || 0)));
+      const fundingLimit = Math.max(0, totalIncome + effectiveCarryForward + Math.max(Math.max(0, -totalSaving), Math.max(0, Number(getCashReservePlan(state.wsId, targetMonth).savingWithdrawal || 0))));
       const totalAllocated = rawTotalAllocated;
       const totalRemaining = computedPools.reduce((acc, p) => acc + Number(p.remaining_balance || 0), 0);
       const cats = [...catMap.values()].sort((a, b) => Number(b.total_mmk || 0) - Number(a.total_mmk || 0));
@@ -5314,7 +5319,7 @@ input[type="date"]::-webkit-date-and-time-value {
       const rawNetBalance = totalIncome - totalExpense - totalSaving + totalCarryForward;
       const netBalance = Math.max(0, rawNetBalance);
       const planCarryForward = Math.max(0, Number(getCashReservePlan(state.wsId, getPreviousMonthStr(state.month)).carryForward || 0));
-      const fundingLimit = Math.max(0, totalIncome + Math.max(totalCarryForward, planCarryForward) + Math.max(0, Number(getCashReservePlan(state.wsId, state.month).savingWithdrawal || 0)));
+      const fundingLimit = Math.max(0, totalIncome + Math.max(totalCarryForward, planCarryForward) + Math.max(Math.max(0, -totalSaving), Math.max(0, Number(getCashReservePlan(state.wsId, state.month).savingWithdrawal || 0))));
       const totalAllocated = rawTotalAllocated;
       const totalRemaining = fallbackPools.reduce((acc, p) => acc + Number(p.remaining_balance || 0), 0);
       return { isYearly: false, periodMode: 'monthly', periodLabel: state.month, totalIncome, totalExpense, totalSaving, totalCarryForward, rawNetBalance, netBalance, totalAllocated, totalRemaining, rawTotalAllocated, fundingShortfall: Math.max(0, rawTotalAllocated - fundingLimit), unalloc: fundingLimit - totalAllocated, pools: fallbackPools, cats: state.categorySummary || [], txList, fundingLimit };
