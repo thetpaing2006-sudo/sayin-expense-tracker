@@ -2078,21 +2078,24 @@ async function syncRetroSettlementPair(
   const amount = Math.max(0, Number(source.amount_mmk || 0))
   const currency = source.currency || 'MMK'
   const memberName = source.member_name || 'System'
+  const sourceDate = String(source.tx_date || `${retroMonth}-01`).slice(0, 10)
+  const todayDate = new Date().toISOString().slice(0, 10)
+  const settlementDate = todayDate.slice(0, 7) === resolvedSettlementMonth ? todayDate : `${resolvedSettlementMonth}-01`
   const sourceRow = existing.find((r) => String(r.category || '').toLowerCase() === 'carry to next month')
   const destinationRow = existing.find((r) => String(r.category || '').toLowerCase() === 'carry from previous month')
   if (sourceRow) {
     await db.prepare(`UPDATE transactions SET tx_date = ?, member_name = ?, entry_type = 'Income', category = 'Carry to Next Month', amount_mmk = ?, currency = ?, payment_method = 'Internal Transfer', pool_id = NULL WHERE id = ? AND workspace_id = ?`)
-      .bind(`${retroMonth}-01`, memberName, amount, currency, sourceRow.id, wsId).run()
+      .bind(sourceDate, memberName, amount, currency, sourceRow.id, wsId).run()
   } else {
     await db.prepare(`INSERT INTO transactions (workspace_id, user_id, tx_date, member_name, entry_type, category, amount_mmk, currency, payment_method, notes, pool_id) VALUES (?, ?, ?, ?, 'Income', 'Carry to Next Month', ?, ?, 'Internal Transfer', ?, NULL)`)
-      .bind(wsId, userId, `${retroMonth}-01`, memberName, amount, currency, marker).run()
+      .bind(wsId, userId, sourceDate, memberName, amount, currency, marker).run()
   }
   if (destinationRow) {
     await db.prepare(`UPDATE transactions SET tx_date = ?, member_name = ?, entry_type = 'Expense', category = 'Carry from Previous Month', amount_mmk = ?, currency = ?, payment_method = 'Internal Transfer', pool_id = NULL WHERE id = ? AND workspace_id = ?`)
-      .bind(`${resolvedSettlementMonth}-01`, memberName, amount, currency, destinationRow.id, wsId).run()
+      .bind(settlementDate, memberName, amount, currency, destinationRow.id, wsId).run()
   } else {
     await db.prepare(`INSERT INTO transactions (workspace_id, user_id, tx_date, member_name, entry_type, category, amount_mmk, currency, payment_method, notes, pool_id) VALUES (?, ?, ?, ?, 'Expense', 'Carry from Previous Month', ?, ?, 'Internal Transfer', ?, NULL)`)
-      .bind(wsId, userId, `${resolvedSettlementMonth}-01`, memberName, amount, currency, marker).run()
+      .bind(wsId, userId, settlementDate, memberName, amount, currency, marker).run()
   }
 }
 
@@ -2127,7 +2130,7 @@ async function repairRetroSettlementPairs(db: D1Database, wsId: string, userId: 
       .first<{ id: number }>()
     if (!sourceRow) {
       await db.prepare(`INSERT INTO transactions (workspace_id, user_id, tx_date, member_name, entry_type, category, amount_mmk, currency, payment_method, notes, pool_id) VALUES (?, ?, ?, ?, 'Income', 'Carry to Next Month', ?, ?, 'Internal Transfer', ?, NULL)`)
-        .bind(wsId, userId, `${sourceMonth}-01`, source.member_name || 'System', Math.max(0, Number(source.amount_mmk || 0)), source.currency || 'MMK', marker).run()
+        .bind(wsId, userId, String(source.tx_date || `${sourceMonth}-01`).slice(0, 10), source.member_name || 'System', Math.max(0, Number(source.amount_mmk || 0)), source.currency || 'MMK', marker).run()
     }
   }
 }
