@@ -7720,7 +7720,8 @@ input[type="date"]::-webkit-date-and-time-value {
         const poolVal = $('txPool').value;
         const txDateVal = $('txDate').value;
         const txMonth = getMonthFromDate(txDateVal);
-        const settlementMonth = state.month && txMonth && txMonth < state.month ? state.month : '';
+        const todayMonth = new Date().toISOString().slice(0, 7);
+        const settlementMonth = todayMonth && txMonth && txMonth < todayMonth ? todayMonth : '';
         const { amount, currency } = getTransactionAmount();
         if (!(amount > 0)) {
           throw new Error('ပမာဏကို 0 ထက်ကြီးအောင် ဖြည့်သွင်းပါ');
