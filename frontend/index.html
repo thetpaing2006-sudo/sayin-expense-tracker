@@ -3650,29 +3650,57 @@ input[type="date"]::-webkit-date-and-time-value {
       return data;
     }
 const apiCache = new Map();
+  const inFlightRequests = new Map();
   const CACHE_TTL_MS = 45 * 1000;
+  const LONG_CACHE_TTL_MS = 10 * 60 * 1000; // categories, members, settings တို့ကို ၁၀ မိနစ်ကြာ သိမ်းထားမည်
 
   async function cachedApiFetch(path, options = {}) {
     const method = (options.method || 'GET').toUpperCase();
     if (method !== 'GET') {
-      apiCache.clear();
+      // Write လုပ်လိုက်ရင် Static data (categories/members/settings) မဟုတ်တဲ့ transaction/summary/pool cache တွေကိုပဲ ရှင်းမည်
+      for (const key of apiCache.keys()) {
+        if (!key.includes('/categories') && !key.includes('/members') && !key.includes('/settings')) {
+          apiCache.delete(key);
+        }
+      }
+      // တကယ်လို့ settings/categories/members ကိုယ်တိုင် ပြင်တာဆိုရင်တော့ အကုန်ရှင်းမည်
+      if (path.includes('/categories') || path.includes('/members') || path.includes('/settings')) {
+        apiCache.clear();
+      }
       return apiFetch(path, options);
     }
 
     const cleanPath = path.replace(/([?&])_t=\d+&?/, '$1').replace(/[?&]$/, '');
     const isForceRefresh = path.includes('_t=');
+    const isStaticEndpoint = cleanPath.includes('/categories') || cleanPath.includes('/members') || cleanPath.includes('/settings');
+    const ttl = isStaticEndpoint ? LONG_CACHE_TTL_MS : CACHE_TTL_MS;
 
     if (!isForceRefresh && apiCache.has(cleanPath)) {
       const cached = apiCache.get(cleanPath);
-      if (Date.now() - cached.ts < CACHE_TTL_MS) {
+      if (Date.now() - cached.ts < ttl) {
         return structuredClone(cached.data);
       }
       apiCache.delete(cleanPath);
     }
 
-    const data = await apiFetch(cleanPath, options);
-    apiCache.set(cleanPath, { ts: Date.now(), data: structuredClone(data) });
-    return data;
+    // တစ်ပြိုင်နက်တည်း တူညီတဲ့ Request သွားနေဆဲဖြစ်ရင် အသစ်ထပ်မပို့ဘဲ စောင့်ယူမည်
+    if (inFlightRequests.has(cleanPath)) {
+      const data = await inFlightRequests.get(cleanPath);
+      return structuredClone(data);
+    }
+
+    const reqPromise = apiFetch(cleanPath, options)
+      .then((data) => {
+        apiCache.set(cleanPath, { ts: Date.now(), data: structuredClone(data) });
+        return data;
+      })
+      .finally(() => {
+        inFlightRequests.delete(cleanPath);
+      });
+
+    inFlightRequests.set(cleanPath, reqPromise);
+    const data = await reqPromise;
+    return structuredClone(data);
   }
 
   document.addEventListener('visibilitychange', () => {
