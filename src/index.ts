@@ -2159,8 +2159,7 @@ app.post('/api/workspaces/:wsId/transactions', async (c) => {
       : await c.req.parseBody().catch(() => ({}))
 
     const txDate = String(body.tx_date || '').trim()
-    const rawTxDatetime = String(body.tx_datetime || '').trim()
-    const txDatetime = rawTxDatetime || `${txDate}T00:00:00`
+    const txDatetime = new Date().toISOString()
     const txMonth = txDate.slice(0, 7)
     const memberName = String(body.member_name || '').trim()
     const entryType = String(body.entry_type || 'Expense').trim()
@@ -2236,6 +2235,13 @@ app.post('/api/workspaces/:wsId/transactions', async (c) => {
     return c.json({ error: err?.message || 'Failed to save transaction' }, 500)
   }
 })
+```[cite: 3, 4, 5]
+
+### ထည့်ပြီးရင် စစ်ကြည့်ရန်
+
+* Worker ကို deploy လုပ်ပါ။
+* Transaction အသစ်တစ်ခု ထည့်ကြည့်ပါ[cite: 4]။
+* D1 ထဲမှာ `SELECT id, tx_date, tx_datetime FROM transactions ORDER BY id DESC LIMIT 3;` လို့ ရိုက်ကြည့်ရင် `tx_datetime` column ထဲမှာ Save လုပ်လိုက်တဲ့ ISO timestamp ဝင်နေတာကို တွေ့ရပါလိမ့်မယ်[cite: 3, 4, 5]။
 
 app.patch('/api/workspaces/:wsId/transactions/:id', async (c) => {
   try {
