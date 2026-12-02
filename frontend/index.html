@@ -496,6 +496,34 @@ input[type="date"]::-webkit-date-and-time-value {
 .table-wrap td {
   white-space: nowrap;
 }
+.table-wrap table th:first-child,
+.table-wrap table td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: #0b1b31;
+  box-shadow: 2px 0 5px rgba(2, 8, 20, 0.28);
+}
+.table-wrap table thead th:first-child { z-index: 4; }
+.tx-table th:nth-child(2),
+.tx-table td:nth-child(2) {
+  position: sticky;
+  left: 34px;
+  z-index: 2;
+  background: #0b1b31;
+  box-shadow: 2px 0 5px rgba(2, 8, 20, 0.22);
+}
+.tx-table thead th:nth-child(2) { z-index: 4; }
+.sticky-table-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  padding: 8px 0;
+  background: linear-gradient(180deg, rgba(7, 27, 46, 0.98), rgba(7, 27, 46, 0.88));
+  border-bottom: 1px solid rgba(125, 211, 252, 0.18);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
     label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; font-weight: 600; }
 
     button {
@@ -2224,7 +2252,7 @@ input[type="date"]::-webkit-date-and-time-value {
                   <h2 style="margin: 0;">Transactions</h2>
                   <p class="muted" style="margin: 4px 0 0;">စာရင်းအသစ်ထည့်ရန် <strong>+ Add Transaction</strong> ခလုပ်ကို နှိပ်ပြီး Userform ဖြင့် ဖြည့်ပါ။</p>
                 </div>
-                <div class="inline-form" style="flex: 1 1 380px; justify-content: flex-end;">
+                <div class="inline-form sticky-table-toolbar" style="flex: 1 1 380px; justify-content: flex-end;">
                   <button type="button" class="primary" id="openAddTxModalBtn">+ Add Transaction</button>
                   <button type="button" id="bulkEditTxBtn" onclick="toggleBulkEditTx(true)">Edit</button>
                   <button type="button" class="primary hidden" id="bulkSaveTxBtn" onclick="saveAllBulkEditedTx()">Save All</button>
@@ -2330,7 +2358,7 @@ input[type="date"]::-webkit-date-and-time-value {
                   <tbody id="txTableBody"></tbody>
                 </table>
               </div>
-              <div class="inline-form" style="justify-content:flex-end; margin-top:10px;">
+              <div class="inline-form sticky-table-toolbar" style="justify-content:flex-end; margin-top:10px;">
                 <button type="button" class="primary hidden" id="bulkSaveTxTableBtn" onclick="saveAllBulkEditedTx()">Save All Changes</button>
                 <button type="button" class="hidden" id="bulkCancelTxTableBtn" onclick="toggleBulkEditTx(false)">Cancel</button>
               </div>
@@ -2347,7 +2375,7 @@ input[type="date"]::-webkit-date-and-time-value {
                     Base Budget၊ လက်ကျန်ပိုငွေ (Rollover) နှင့် ချေးငွေညှိနှိုင်းမှု (Borrow / Transfer) များကို တစ်နေရာတည်း တွက်ချက်ပြသပေးပါသည်။
                   </p>
                 </div>
-                <div class="inline-form">
+                <div class="inline-form sticky-table-toolbar">
                   <button type="button" class="small primary" id="openMonthCloseSplitModalBtn">Month Close — Surplus Split</button>
                   <button type="button" class="small warn-btn" id="autoBalanceDeficitsBtn">⚡ Auto-Cover Over Budget</button>
                   <button type="button" class="small" id="rolloverSurplusBtn">↪ Rollover Surplus to Next Month</button>
@@ -2535,7 +2563,7 @@ input[type="date"]::-webkit-date-and-time-value {
                   <tbody id="poolManageTableBody"></tbody>
                 </table>
               </div>
-              <div class="inline-form" style="justify-content:flex-end; margin-top:10px;">
+              <div class="inline-form sticky-table-toolbar" style="justify-content:flex-end; margin-top:10px;">
                 <button type="button" class="primary hidden" id="saveAllPoolsTableBtn" onclick="saveAllPools()">Save All Pool Changes</button>
                 <button type="button" class="hidden" id="cancelEditAllPoolsTableBtn" onclick="cancelPoolBulkEditMode()">Cancel</button>
               </div>
