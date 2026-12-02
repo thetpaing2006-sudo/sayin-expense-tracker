@@ -1152,7 +1152,7 @@ input[type="date"]::-webkit-date-and-time-value {
     .pool-mgr-table { table-layout: fixed; width: 100%; min-width: 960px; }
     .pool-mgr-table tr { height: 56px; }
     .pool-mgr-table tr.is-dirty-pool { background: rgba(34, 211, 238, 0.12); }
-    .tx-table { table-layout: fixed; width: 100%; min-width: 1040px; }
+    .tx-table { table-layout: fixed; width: 100%; min-width: 1180px; }
     .tx-table th, .tx-table td { overflow: hidden; text-overflow: ellipsis; }
     .tx-table td.tx-edit-cell { padding: 4px 5px; overflow: visible; }
     .tx-table tr { height: 52px; }
@@ -2367,6 +2367,7 @@ input[type="date"]::-webkit-date-and-time-value {
                     <col style="width: 96px;" />
                     <col style="width: 130px;" />
                     <col style="width: 64px;" />
+                    <col style="width: 165px;" />
                     <col style="width: 118px;" />
                   </colgroup>
                   <thead>
@@ -2381,6 +2382,7 @@ input[type="date"]::-webkit-date-and-time-value {
                       <th>Payment</th>
                       <th>Notes</th>
                       <th>Receipt</th>
+                      <th>Date &amp; Time</th>
                       <th>Actions</th>
                     </tr>
                   </thead>
@@ -7367,6 +7369,26 @@ const apiCache = new Map();
       }
     };
 
+    function formatTxDateTimeForTable(tx) {
+      const raw = tx?.tx_datetime || '';
+      if (!raw) {
+        return tx?.tx_date || '-';
+      }
+
+      const normalized = String(raw).includes('T') ? raw : String(raw).replace(' ', 'T');
+      const d = new Date(normalized);
+      if (Number.isNaN(d.getTime())) return String(raw);
+
+      return d.toLocaleString('en-GB', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+      });
+    }
+
     function renderTransactions() {
       syncTransactionFilterOptions();
       syncBulkTxButtons();
@@ -7382,6 +7404,7 @@ const apiCache = new Map();
             const rowId = Number(r.id);
             const isChecked = selectedTxIds.has(rowId);
             const displayDate = normalizeIsoDate(r.tx_date) || r.tx_date || '';
+            const displayDateTime = formatTxDateTimeForTable(r);
             if (isBulkEditingTx) {
               return `
                 <tr data-tx-id="${rowId}" class="is-editing-row" onkeydown="if(event.key==='Escape'){event.preventDefault();toggleBulkEditTx(false);}">
@@ -7395,6 +7418,7 @@ const apiCache = new Map();
                   <td class="tx-edit-cell"><select id="inTxPay_${rowId}" class="inline-tx-input">${buildInlineOptions(payments, r.payment_method || 'Cash', 'Cash')}</select></td>
                   <td class="tx-edit-cell"><input type="text" id="inTxNote_${rowId}" class="inline-tx-input" value="${escapeHtml(r.notes || '')}" placeholder="Notes" /></td>
                   <td><button type="button" class="small view-receipt-btn" data-tx-id="${rowId}" data-receipt-key="${escapeHtml(r.receipt_key || '')}">${r.receipt_key ? 'View' : 'Add Receipt'}</button></td>
+                  <td class="muted" title="${escapeHtml(displayDateTime)}">${escapeHtml(displayDateTime)}</td>
                   <td><button type="button" class="small danger" onclick="deleteTx(${rowId})">Delete</button></td>
                 </tr>
               `;
@@ -7414,11 +7438,12 @@ const apiCache = new Map();
                 <td>${escapeHtml(r.payment_method || '-')}</td>
                 <td>${escapeHtml(r.notes || '-')}</td>
                 <td><button type="button" class="small view-receipt-btn" data-tx-id="${rowId}" data-receipt-key="${escapeHtml(r.receipt_key || '')}">${r.receipt_key ? 'View' : 'Add Receipt'}</button></td>
+                <td title="${escapeHtml(displayDateTime)}">${escapeHtml(displayDateTime)}</td>
                 <td><button type="button" class="small danger" onclick="deleteTx(${rowId})">Delete</button></td>
               </tr>
             `;
           }).join('')
-        : '<tr><td colspan="11" class="muted">No transactions found for this filter.</td></tr>';
+        : '<tr><td colspan="12" class="muted">No transactions found for this filter.</td></tr>';
 
       tbody.onclick = (e) => {
         const btn = e.target.closest('.view-receipt-btn[data-receipt-key]');
