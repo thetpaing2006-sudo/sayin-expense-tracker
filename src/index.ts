@@ -1803,9 +1803,9 @@ app.get('/api/workspaces/:wsId/transactions', async (c) => {
   if (!(await hasWorkspaceAccess(c.env.family_expense_portal_db, wsId, user))) return c.json({ error: 'Forbidden' }, 403)
 
   await ensureBudgetPoolSchema(c.env.family_expense_portal_db)
-  await c.env.family_expense_portal_db.prepare(`UPDATE transactions SET entry_type = 'Income' WHERE workspace_id = ? AND category = 'Carry to Next Month' AND notes LIKE '[Sayin Retro Settlement]%'`).bind(wsId).run()
-  await c.env.family_expense_portal_db.prepare(`UPDATE transactions SET entry_type = 'Expense' WHERE workspace_id = ? AND category = 'Carry from Previous Month' AND notes LIKE '[Sayin Retro Settlement]%'`).bind(wsId).run()
-  await repairRetroSettlementPairs(c.env.family_expense_portal_db, wsId, user.id)
+  //await c.env.family_expense_portal_db.prepare(`UPDATE transactions SET entry_type = 'Income' WHERE workspace_id = ? AND category = 'Carry to Next Month' AND notes LIKE '[Sayin Retro Settlement]%'`).bind(wsId).run()
+  //await c.env.family_expense_portal_db.prepare(`UPDATE transactions SET entry_type = 'Expense' WHERE workspace_id = ? AND category = 'Carry from Previous Month' AND notes LIKE '[Sayin Retro Settlement]%'`).bind(wsId).run()
+  //await repairRetroSettlementPairs(c.env.family_expense_portal_db, wsId, user.id)
   const month = c.req.query('month')
   let query = `
     SELECT t.*,
@@ -2409,10 +2409,10 @@ app.get('/api/workspaces/:wsId/summary', async (c) => {
   if (!month) return c.json({ error: 'month query parameter is required' }, 400)
 
   // Run schema compatibility/backfill before any Dashboard totals are queried.
-  await ensureBudgetPoolSchema(c.env.family_expense_portal_db)
-  await c.env.family_expense_portal_db.prepare(`UPDATE transactions SET entry_type = 'Income' WHERE workspace_id = ? AND category = 'Carry to Next Month' AND notes LIKE '[Sayin Retro Settlement]%'`).bind(wsId).run()
-  await c.env.family_expense_portal_db.prepare(`UPDATE transactions SET entry_type = 'Expense' WHERE workspace_id = ? AND category = 'Carry from Previous Month' AND notes LIKE '[Sayin Retro Settlement]%'`).bind(wsId).run()
-  await repairRetroSettlementPairs(c.env.family_expense_portal_db, wsId, user.id)
+  //await ensureBudgetPoolSchema(c.env.family_expense_portal_db)
+  // await c.env.family_expense_portal_db.prepare(`UPDATE transactions SET entry_type = 'Income' WHERE workspace_id = ? AND category = 'Carry to Next Month' AND notes LIKE '[Sayin Retro Settlement]%'`).bind(wsId).run()
+  //await c.env.family_expense_portal_db.prepare(`UPDATE transactions SET entry_type = 'Expense' WHERE workspace_id = ? AND category = 'Carry from Previous Month' AND notes LIKE '[Sayin Retro Settlement]%'`).bind(wsId).run()
+  //await repairRetroSettlementPairs(c.env.family_expense_portal_db, wsId, user.id)
 
   const totalsRow = await c.env.family_expense_portal_db
     .prepare(
@@ -2683,5 +2683,62 @@ app.get('/api/admin/transactions', async (c) => {
   const { results } = await db.prepare(query).bind(...params).all()
   return c.json({ data: results })
 })
+app.get('/api/workspaces/:wsId/summary-range', async (c) => {
+  const user = c.get('user')
+  const wsId = c.req.param('wsId')
+  if (!(await hasWorkspaceAccess(c.env.family_expense_portal_db, wsId, user))) return c.json({ error: 'Forbidden' }, 403)
 
+  const fromMonth = String(c.req.query('from') || '').trim()
+  const toMonth = String(c.req.query('to') || '').trim()
+  if (!/^\d{4}-\d{2}$/.test(fromMonth) || !/^\d{4}-\d{2}$/.test(toMonth)) {
+    return c.json({ error: 'from and to (YYYY-MM) are required' }, 400)
+  }
+
+  const wsRow = await c.env.family_expense_portal_db
+    .prepare('SELECT currency FROM workspace_settings WHERE workspace_id = ?')
+    .bind(wsId)
+    .first<{ currency: string }>()
+  const wsCurrency = String(wsRow?.currency || 'MMK').toUpperCase()
+
+  const { results } = await c.env.family_expense_portal_db
+    .prepare(
+      `SELECT
+         tx_month AS month,
+         COALESCE(SUM(CASE WHEN entry_type = 'Income' AND LOWER(TRIM(COALESCE(category, ''))) <> 'carry from previous month' THEN amount_mmk ELSE 0 END), 0) AS total_income,
+         COALESCE(SUM(CASE WHEN entry_type = 'Expense' AND LOWER(TRIM(COALESCE(category, ''))) NOT IN ('carry to next month', 'carry from previous month') THEN amount_mmk ELSE 0 END), 0) AS total_expense,
+         COALESCE(SUM(CASE WHEN entry_type = 'Saving' THEN CASE WHEN category = 'Saving Withdrawal' THEN -amount_mmk ELSE amount_mmk END ELSE 0 END), 0) AS total_saving,
+         COALESCE(SUM(CASE
+           WHEN LOWER(TRIM(COALESCE(category, ''))) = 'carry to next month'
+             THEN CASE WHEN COALESCE(notes, '') LIKE '[Sayin Retro Settlement]%' THEN amount_mmk ELSE -amount_mmk END
+           WHEN entry_type = 'Income' AND LOWER(TRIM(COALESCE(category, ''))) = 'carry from previous month'
+             THEN CASE WHEN COALESCE(notes, '') LIKE '[Sayin Retro Settlement]%' THEN -amount_mmk ELSE amount_mmk END
+           ELSE 0 END), 0) AS total_carry_forward
+       FROM transactions
+       WHERE workspace_id = ? AND tx_month BETWEEN ? AND ?
+         AND COALESCE(NULLIF(UPPER(native_currency), 'MMK'), NULLIF(UPPER(currency), ''), 'MMK') = ?
+       GROUP BY tx_month
+       ORDER BY tx_month ASC`
+    )
+    .bind(wsId, fromMonth, toMonth, wsCurrency)
+    .all()
+
+  return c.json({ workspace_id: wsId, currency: wsCurrency, data: results || [] })
+})
+
+app.post('/api/workspaces/:wsId/transactions/batch-delete', async (c) => {
+  const user = c.get('user')
+  const wsId = c.req.param('wsId')
+  if (!(await hasWorkspaceAccess(c.env.family_expense_portal_db, wsId, user))) return c.json({ error: 'Forbidden' }, 403)
+
+  const body = await c.req.json().catch(() => ({}))
+  const ids = Array.isArray(body.ids) ? body.ids.map(Number).filter((n: number) => Number.isFinite(n) && n > 0) : []
+  if (!ids.length) return c.json({ error: 'ids array is required' }, 400)
+
+  const db = c.env.family_expense_portal_db
+  const stmts = ids.map((id: number) =>
+    db.prepare('DELETE FROM transactions WHERE id = ? AND workspace_id = ?').bind(id, wsId)
+  )
+  await db.batch(stmts)
+  return c.json({ success: true, deleted_count: ids.length })
+})
 export default app
