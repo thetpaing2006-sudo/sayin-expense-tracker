@@ -7405,6 +7405,8 @@ const apiCache = new Map();
             const isChecked = selectedTxIds.has(rowId);
             const displayDate = normalizeIsoDate(r.tx_date) || r.tx_date || '';
             const displayDateTime = formatTxDateTimeForTable(r);
+           // const displayDateTime = formatTxDateTimeForTable(r);
+            const safeDateTime = escapeHtml(displayDateTime);
             if (isBulkEditingTx) {
               return `
                 <tr data-tx-id="${rowId}" class="is-editing-row" onkeydown="if(event.key==='Escape'){event.preventDefault();toggleBulkEditTx(false);}">
@@ -7420,7 +7422,9 @@ const apiCache = new Map();
                   <td><button type="button" class="small view-receipt-btn" data-tx-id="${rowId}" data-receipt-key="${escapeHtml(r.receipt_key || '')}">${r.receipt_key ? 'View' : 'Add Receipt'}</button></td>
                   <td class="muted" title="${escapeHtml(displayDateTime)}">${escapeHtml(displayDateTime)}</td>
                   <td><button type="button" class="small danger" onclick="deleteTx(${rowId})">Delete</button></td>
+                  <td class="text-end text-nowrap">${safeDateTime}</td>
                 </tr>
+         
               `;
             }
             return `
@@ -7440,6 +7444,7 @@ const apiCache = new Map();
                 <td><button type="button" class="small view-receipt-btn" data-tx-id="${rowId}" data-receipt-key="${escapeHtml(r.receipt_key || '')}">${r.receipt_key ? 'View' : 'Add Receipt'}</button></td>
                 <td title="${escapeHtml(displayDateTime)}">${escapeHtml(displayDateTime)}</td>
                 <td><button type="button" class="small danger" onclick="deleteTx(${rowId})">Delete</button></td>
+                <td class="text-end text-nowrap">${safeDateTime}</td>
               </tr>
             `;
           }).join('')
