@@ -3265,10 +3265,33 @@ input[type="date"]::-webkit-date-and-time-value {
     }
 
     async function syncMonthLedgerToBackend(wsId, month, ledgerEntry) {
-      // Changes are intentionally batched locally; the explicit Save button writes once.
-      dirtyLedgerKeys.add(ledgerKey(wsId, month));
+      const key = ledgerKey(wsId, month);
+      dirtyLedgerKeys.add(key);
       updateSharedLedgerUi();
-      return false;
+      try {
+        const response = await apiFetch(`/api/workspaces/${encodeURIComponent(wsId)}/pool-ledger`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            month,
+            expected_revision: Number(ledgerRevisionByKey.get(key) || 0),
+            ledger: ledgerEntry || getMonthLedger(wsId, month)
+          })
+        });
+        ledgerRevisionByKey.set(key, Number(response?.data?.revision || 0));
+        dirtyLedgerKeys.delete(key);
+        conflictedLedgerKeys.delete(key);
+        loadedLedgerKeys.add(key);
+        updateSharedLedgerUi();
+        return true;
+      } catch (err) {
+        if (err?.message?.includes('newer shared ledger') || err?.message?.includes('revision conflict')) {
+          conflictedLedgerKeys.add(key);
+          updateSharedLedgerUi('Conflict: a newer shared ledger exists. Reload the shared version before editing/saving again.');
+        }
+        console.error('Shared pool ledger sync failed', { wsId, month, error: err });
+        updateSharedLedgerUi();
+        return false;
+      }
     }
 
     async function hydrateMonthLedgerFromBackend(wsId, month) {
