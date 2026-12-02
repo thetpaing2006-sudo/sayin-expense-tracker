@@ -360,6 +360,7 @@ async function getPoolFundingLimit(db: D1Database, wsId: string, month: string) 
       `SELECT COALESCE(SUM(CASE WHEN t.entry_type = 'Income' AND LOWER(TRIM(COALESCE(t.category, ''))) <> 'carry from previous month' THEN t.amount_mmk ELSE 0 END), 0) AS total_income,
               COALESCE(SUM(CASE WHEN t.entry_type = 'Expense' THEN t.amount_mmk ELSE 0 END), 0) AS total_expense,
               COALESCE(SUM(CASE WHEN t.entry_type = 'Saving' THEN CASE WHEN t.category = 'Saving Withdrawal' THEN -t.amount_mmk ELSE t.amount_mmk END ELSE 0 END), 0) AS total_saving,
+              COALESCE(SUM(CASE WHEN t.entry_type = 'Saving' AND LOWER(TRIM(COALESCE(t.category, ''))) = 'saving withdrawal' THEN t.amount_mmk ELSE 0 END), 0) AS transaction_saving_withdrawal,
               COALESCE(SUM(CASE WHEN t.entry_type = 'Income' AND LOWER(TRIM(COALESCE(t.category, ''))) = 'carry from previous month' THEN t.amount_mmk ELSE 0 END), 0) AS transaction_carry
        FROM transactions t
        WHERE t.workspace_id = ?
@@ -367,7 +368,7 @@ async function getPoolFundingLimit(db: D1Database, wsId: string, month: string) 
          AND COALESCE(NULLIF(UPPER(t.native_currency), 'MMK'), NULLIF(UPPER(t.currency), ''), 'MMK') = ?`
     )
     .bind(wsId, month, currency)
-    .first<{ total_income: number; total_expense: number; total_saving: number; transaction_carry: number }>()
+    .first<{ total_income: number; total_expense: number; total_saving: number; transaction_saving_withdrawal: number; transaction_carry: number }>()
   const plan = await db
     .prepare('SELECT saving_withdrawal FROM cash_reserve_plans WHERE workspace_id = ? AND tx_month = ?')
     .bind(wsId, month)
@@ -381,7 +382,11 @@ async function getPoolFundingLimit(db: D1Database, wsId: string, month: string) 
   const expense = Number(totalsRow?.total_expense || 0)
   const saving = Number(totalsRow?.total_saving || 0)
   const transactionCarry = Math.max(0, Number(totalsRow?.transaction_carry || 0))
-  const savingWithdrawal = Math.max(0, Number(plan?.saving_withdrawal || 0))
+  const reserveWithdrawal = Math.max(0, Number(plan?.saving_withdrawal || 0))
+  const transactionSavingWithdrawal = Math.max(0, Number(totalsRow?.transaction_saving_withdrawal || 0))
+  // A withdrawal may be recorded as a Saving transaction or in the reserve
+  // plan. Use the larger source so the same withdrawal is not double-counted.
+  const savingWithdrawal = Math.max(reserveWithdrawal, transactionSavingWithdrawal)
   // The auto-created Carry from Previous Month transaction and legacy reserve-plan
   // carry can represent the same amount; count the larger source, not both.
   const carryForward = Math.max(transactionCarry, Math.max(0, Number(previousPlan?.carry_forward || 0)))
@@ -390,8 +395,10 @@ async function getPoolFundingLimit(db: D1Database, wsId: string, month: string) 
   // following month's actual payment. It must not make the prior month's
   // displayed/spendable balance negative or reduce the grand balance twice.
   const netBalance = Math.max(0, rawNetBalance)
-  const total = Math.max(0, netBalance + Math.max(0, carryForward - transactionCarry) + savingWithdrawal)
-  return { currency, income, expense, saving, transactionCarry, carryForward, savingWithdrawal, rawNetBalance, netBalance, total }
+  // Pool allocations are envelopes funded by inflows. Pool expenses are
+  // tracked against those envelopes and must not reduce this limit again.
+  const total = Math.max(0, income + carryForward + savingWithdrawal)
+  return { currency, income, expense, saving, transactionCarry, carryForward, savingWithdrawal, transactionSavingWithdrawal, reserveWithdrawal, rawNetBalance, netBalance, total }
 }
 
 function previousMonthString(month: string) {
@@ -1442,7 +1449,7 @@ app.patch('/api/workspaces/:wsId/pools/:poolId', async (c) => {
     const projectedTotal = currentTotal - currentPoolAmount + requestedMonthAmount
     if (projectedTotal > funding.total + 0.000001) {
       return c.json({
-        error: `Pool allocation exceeds available funding (Net Balance ${funding.netBalance} + extra Carry Forward ${Math.max(0, funding.carryForward - Number(funding.transactionCarry || 0))} + Saving Reserve withdrawal ${funding.savingWithdrawal} = ${funding.total} ${funding.currency}).`,
+        error: `Pool allocation exceeds opening available funding (Opening balance ${funding.total} ${funding.currency}; current balance after spent ${funding.netBalance} ${funding.currency}; allocation ${projectedTotal} ${funding.currency}).`,
         code: 'POOL_FUNDING_LIMIT',
         funding,
         projected_total: projectedTotal,
@@ -1544,7 +1551,7 @@ app.put('/api/workspaces/:wsId/pools/:poolId/month-budget', async (c) => {
   const projectedTotal = currentTotal - currentPoolAmount + allocatedAmount
   if (projectedTotal > funding.total + 0.000001) {
     return c.json({
-      error: `Pool allocation exceeds available funding (Net Balance ${funding.netBalance} + extra Carry Forward ${Math.max(0, funding.carryForward - Number(funding.transactionCarry || 0))} + Saving Reserve withdrawal ${funding.savingWithdrawal} = ${funding.total} ${funding.currency}).`,
+      error: `Pool allocation exceeds opening available funding (Opening balance ${funding.total} ${funding.currency}; current balance after spent ${funding.netBalance} ${funding.currency}; allocation ${projectedTotal} ${funding.currency}).`,
       code: 'POOL_FUNDING_LIMIT',
       funding,
       projected_total: projectedTotal,
