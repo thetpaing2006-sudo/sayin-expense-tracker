@@ -2161,7 +2161,11 @@ app.post('/api/workspaces/:wsId/transactions', async (c) => {
     const currency = String(body.currency || wsCurrencyRow?.currency || 'MMK').trim().toUpperCase() || 'MMK'
     const paymentMethod = String(body.payment_method || 'Cash').trim()
     const notes = body.notes ? String(body.notes).trim() : null
-    const retroSettlementMonth = String(body.retro_settlement_month || '').trim().slice(0, 7)
+    const requestedRetroMonth = String(body.retro_settlement_month || '').trim().slice(0, 7)
+    const todayMonth = new Date().toISOString().slice(0, 7)
+    const retroSettlementMonth = /^\d{4}-\d{2}$/.test(requestedRetroMonth) && requestedRetroMonth > txMonth
+      ? requestedRetroMonth
+      : (txMonth && txMonth < todayMonth ? todayMonth : '')
 
     let poolId: number | null = null
     if (body.pool_id !== undefined && body.pool_id !== null && String(body.pool_id).trim() !== '') {
@@ -2253,7 +2257,11 @@ app.patch('/api/workspaces/:wsId/transactions/:id', async (c) => {
       : (existing.currency || 'MMK')
     const paymentMethod = typeof body.payment_method === 'string' && body.payment_method.trim() ? body.payment_method.trim() : existing.payment_method
     const notes = body.notes !== undefined ? (body.notes ? String(body.notes).trim() : null) : existing.notes
-    const retroSettlementMonth = String(body.retro_settlement_month || '').trim().slice(0, 7)
+    const requestedRetroMonth = String(body.retro_settlement_month || '').trim().slice(0, 7)
+    const todayMonth = new Date().toISOString().slice(0, 7)
+    const retroSettlementMonth = /^\d{4}-\d{2}$/.test(requestedRetroMonth) && requestedRetroMonth > String(txDate).slice(0, 7)
+      ? requestedRetroMonth
+      : (String(txDate).slice(0, 7) < todayMonth ? todayMonth : '')
     const poolId = body.pool_id !== undefined ? (body.pool_id ? Number(body.pool_id) : null) : existing.pool_id
     const removeReceipt = String(body.remove_receipt || '').toLowerCase() === 'true' || String(body.remove_receipt || '') === '1'
     const uploadedFile = !isJson ? body.receipt : null
