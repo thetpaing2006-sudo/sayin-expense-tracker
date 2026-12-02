@@ -4802,7 +4802,13 @@ input[type="date"]::-webkit-date-and-time-value {
       // Saving withdrawals may be recorded either as a Saving transaction
       // (negative signed saving amount) or in the reserve plan. Count both
       // sources without making the same reserve withdrawal count twice.
-      const transactionSavingWithdrawal = Math.max(0, -Number(vm.totalSaving || 0));
+      const fundingRows = Array.isArray(vm.txList) ? vm.txList : (Array.isArray(state.transactions) ? state.transactions : []);
+      const rowSavingWithdrawal = fundingRows.reduce((sum, tx) => {
+        const isWithdrawal = String(tx?.entry_type || '').trim().toLowerCase() === 'saving'
+          && String(tx?.category || '').trim().toLowerCase() === 'saving withdrawal';
+        return sum + (isWithdrawal ? Math.max(0, Number(tx?.amount_mmk || 0)) : 0);
+      }, 0);
+      const transactionSavingWithdrawal = Math.max(0, rowSavingWithdrawal, -Number(vm.totalSaving || 0));
       const savingWithdrawal = Math.max(reserveWithdrawal, transactionSavingWithdrawal);
       // Pool allocations are envelopes funded by cash inflows. Expenses are
       // tracked against those envelopes and must not be subtracted again
