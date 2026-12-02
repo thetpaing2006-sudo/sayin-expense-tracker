@@ -1828,7 +1828,24 @@ function nextMonthString(month: string) {
   date.setUTCMonth(date.getUTCMonth() + 1)
   return date.toISOString().slice(0, 7)
 }
+function toMyanmarDateTimeString(date = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Yangon',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).formatToParts(date)
 
+  const map: Record<string, string> = {}
+  for (const p of parts) {
+    if (p.type !== 'literal') map[p.type] = p.value
+  }
+  return `${map.year}-${map.month}-${map.day} ${map.hour}:${map.minute}:${map.second}`
+}
 async function applyRetroactiveReconciliation(
   db: D1Database,
   wsId: string,
@@ -2159,7 +2176,7 @@ app.post('/api/workspaces/:wsId/transactions', async (c) => {
       : await c.req.parseBody().catch(() => ({}))
 
     const txDate = String(body.tx_date || '').trim()
-    const txDatetime = new Date().toISOString()
+    const txDatetime = toMyanmarDateTimeString()
     const txMonth = txDate.slice(0, 7)
     const memberName = String(body.member_name || '').trim()
     const entryType = String(body.entry_type || 'Expense').trim()
