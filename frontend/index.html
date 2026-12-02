@@ -3649,7 +3649,40 @@ input[type="date"]::-webkit-date-and-time-value {
       }
       return data;
     }
+const apiCache = new Map();
+  const CACHE_TTL_MS = 45 * 1000;
 
+  async function cachedApiFetch(path, options = {}) {
+    const method = (options.method || 'GET').toUpperCase();
+    if (method !== 'GET') {
+      apiCache.clear();
+      return apiFetch(path, options);
+    }
+
+    const cleanPath = path.replace(/([?&])_t=\d+&?/, '$1').replace(/[?&]$/, '');
+    const isForceRefresh = path.includes('_t=');
+
+    if (!isForceRefresh && apiCache.has(cleanPath)) {
+      const cached = apiCache.get(cleanPath);
+      if (Date.now() - cached.ts < CACHE_TTL_MS) {
+        return structuredClone(cached.data);
+      }
+      apiCache.delete(cleanPath);
+    }
+
+    const data = await apiFetch(cleanPath, options);
+    apiCache.set(cleanPath, { ts: Date.now(), data: structuredClone(data) });
+    return data;
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && typeof state !== 'undefined' && state.wsId) {
+      apiCache.clear();
+      if (typeof loadWorkspaceDetails === 'function') {
+        loadWorkspaceDetails(true);
+      }
+    }
+  });
     function fmtNum(n) {
       return Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 2 });
     }
@@ -3928,28 +3961,40 @@ input[type="date"]::-webkit-date-and-time-value {
         const neededMonths = getNeededMonthsForPeriod(state.periodMode, state.month, state.anchorDate);
         const extraMonths = neededMonths.filter((ym) => ym !== state.month);
 
-        const [setRes, catRes, txRes, sumRes, memRes, poolHistoryRes, ...restResults] = await Promise.all([
-          apiFetch(`/api/workspaces/${ws}/settings${bust ? '?' + bust.slice(1) : ''}`),
-          apiFetch(`/api/workspaces/${ws}/categories${bust ? '?' + bust.slice(1) : ''}`),
-          apiFetch(`/api/workspaces/${ws}/transactions?month=${m}${bust}`),
-          apiFetch(`/api/workspaces/${ws}/summary?month=${m}${bust}`),
-          apiFetch(`/api/workspaces/${ws}/members${bust ? '?' + bust.slice(1) : ''}`),
-          apiFetch(`/api/workspaces/${ws}/reserve-history?month=${m}${bust}`).catch(() => ({ data: [] })),
-          ...prevFiveMonths.map((pm) =>
-            apiFetch(`/api/workspaces/${ws}/summary?month=${encodeURIComponent(pm)}${bust}`).catch(() => ({
-              month: pm, summary: { total_income: 0, total_expense: 0, total_saving: 0 }
-            }))
-          ),
-          ...extraMonths.map((ym) => apiFetch(`/api/workspaces/${ws}/transactions?month=${encodeURIComponent(ym)}${bust}`).catch(() => ({ data: [] }))),
-          ...extraMonths.map((ym) => apiFetch(`/api/workspaces/${ws}/pools?month=${encodeURIComponent(ym)}${bust}`).catch(() => ({ data: [] })))
-        ]);
+       const rangeFrom = prevFiveMonths[0] || m;
+       const rangeTo = prevFiveMonths[prevFiveMonths.length - 1] || m;
 
-        if (reqId !== wsLoadSeq) return;
+       const [setRes, catRes, txRes, sumRes, memRes, poolHistoryRes, rangeRes, ...restResults] = await Promise.all([
+        cachedApiFetch(`/api/workspaces/${ws}/settings${bust ? '?' + bust.slice(1) : ''}`),
+        cachedApiFetch(`/api/workspaces/${ws}/categories${bust ? '?' + bust.slice(1) : ''}`),
+        cachedApiFetch(`/api/workspaces/${ws}/transactions?month=${m}${bust}`),
+        cachedApiFetch(`/api/workspaces/${ws}/summary?month=${m}${bust}`),
+      cachedApiFetch(`/api/workspaces/${ws}/members${bust ? '?' + bust.slice(1) : ''}`),
+      cachedApiFetch(`/api/workspaces/${ws}/reserve-history?month=${m}${bust}`).catch(() => ({ data: [] })),
+      prevFiveMonths.length
+        ? cachedApiFetch(`/api/workspaces/${ws}/summary-range?from=${encodeURIComponent(rangeFrom)}&to=${encodeURIComponent(rangeTo)}${bust}`).catch(() => ({ data: [] }))
+        : Promise.resolve({ data: [] }),
+      ...extraMonths.map((ym) => cachedApiFetch(`/api/workspaces/${ws}/transactions?month=${encodeURIComponent(ym)}${bust}`).catch(() => ({ data: [] }))),
+      ...extraMonths.map((ym) => cachedApiFetch(`/api/workspaces/${ws}/pools?month=${encodeURIComponent(ym)}${bust}`).catch(() => ({ data: [] })))
+    ]);
 
-        const prevSumResults = restResults.slice(0, prevFiveMonths.length);
-        const extraTxResults = restResults.slice(prevFiveMonths.length, prevFiveMonths.length + extraMonths.length);
-        const extraPoolResults = restResults.slice(prevFiveMonths.length + extraMonths.length);
+    if (reqId !== wsLoadSeq) return;
 
+    const rangeMap = new Map((rangeRes?.data || []).map((r) => [r.month, r]));
+    const prevSumResults = prevFiveMonths.map((pm) => {
+      const row = rangeMap.get(pm) || {};
+      return {
+        month: pm,
+        summary: {
+          total_income: Number(row.total_income || 0),
+          total_expense: Number(row.total_expense || 0),
+          total_saving: Number(row.total_saving || 0),
+          total_carry_forward: Number(row.total_carry_forward || 0),
+        }
+      };
+    });
+    const extraTxResults = restResults.slice(0, extraMonths.length);
+    const extraPoolResults = restResults.slice(extraMonths.length);
         state.settings = setRes.data;
         state.categories = catRes.data || [];
         state.transactions = (txRes.data || []).filter((t) => { const tm = getMonthFromDate(t.tx_date); return !tm || tm === state.month; });
@@ -7095,9 +7140,18 @@ input[type="date"]::-webkit-date-and-time-value {
       btn.disabled = true; btn.textContent = `Deleting (${ids.length})...`;
       let okCount = 0, failCount = 0;
       const encWs = encodeURIComponent(state.wsId);
-      for (const id of ids) {
-        try { await apiFetch(`/api/workspaces/${encWs}/transactions/${id}`, { method: 'DELETE' }); selectedTxIds.delete(id); okCount++; } catch { failCount++; }
-      }
+     
+        try {
+      await cachedApiFetch(`/api/workspaces/${encWs}/transactions/batch-delete`, {
+        method: 'POST',
+        body: JSON.stringify({ ids })
+      });
+      ids.forEach((id) => selectedTxIds.delete(id));
+      okCount = ids.length;
+    } catch {
+      failCount = ids.length;
+    }
+     
       btn.disabled = false;
       updateBulkDeleteUi();
       toast(failCount > 0 ? `Deleted ${okCount}, failed ${failCount}` : `Deleted ${okCount} selected transaction(s)`, failCount > 0 ? 'error' : 'success');
