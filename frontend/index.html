@@ -5017,8 +5017,16 @@ input[type="date"]::-webkit-date-and-time-value {
       const fromPool = normalizedPools.find((p) => Number(p.id) === fromId);
       const toPool = normalizedPools.find((p) => Number(p.id) === toId);
       if (!fromPool || !toPool) return;
-      const availableRem = Number(fromPool.remaining_balance || 0);
-      if (amt > availableRem) { toast(`${fromPool.pool_name} တွင် လက်ကျန် (${fmtNum(availableRem)}) သာ ရှိပါသည်`, 'error'); return; }
+      if (mode === 'repay') {
+        const outstandingBorrowed = Math.max(0, Number(fromPool.borrowed_in || 0));
+        if (amt > outstandingBorrowed + 0.000001) {
+          toast(`${fromPool.pool_name} ၏ ပြန်ဆပ်ရန် ချေးငွေလက်ကျန် (${fmtNum(outstandingBorrowed)}) သာ ရှိပါသည်`, 'error');
+          return;
+        }
+      } else {
+        const availableRem = Number(fromPool.remaining_balance || 0);
+        if (amt > availableRem + 0.000001) { toast(`${fromPool.pool_name} တွင် လက်ကျန် (${fmtNum(availableRem)}) သာ ရှိပါသည်`, 'error'); return; }
+      }
       const ledger = getMonthLedger(state.wsId, state.month);
       ledger.adjustments.push({ mode, fromPoolId: fromId, toPoolId: toId, amount: amt, createdAt: new Date().toISOString() });
       saveMonthLedger(state.wsId, state.month, ledger);
@@ -5150,11 +5158,12 @@ input[type="date"]::-webkit-date-and-time-value {
         const fx = effectsByPool.get(pid) || { rolloverIn: 0, borrowedIn: 0, lentOut: 0, transferIn: 0, transferOut: 0, netDelta: 0 };
         // Income funds the envelope allocation; pool-linked Income and legacy
         // ledger effects remain informational and cannot create extra budget.
-        const available = Math.max(0, baseAlloc);
+        const ledgerDelta = Number(fx.netDelta || 0);
+        const available = Math.max(0, baseAlloc + ledgerDelta);
         const remaining = available - spent;
         const util = available > 0 ? Math.round((spent / available) * 1000) / 10 : (spent > 0 ? 100 : 0);
         const status = remaining < 0 ? 'over_budget' : util >= 80 ? 'warning' : 'healthy';
-        return { ...p, base_allocated_amount: baseAlloc, allocated_amount: available, spent_amount: spent, topup_amount: topup, rollover_in: fx.rolloverIn, borrowed_in: fx.borrowedIn, lent_out: fx.lentOut, transfer_in: fx.transferIn, transfer_out: fx.transferOut, ledger_delta: fx.netDelta, available_budget: available, remaining_balance: remaining, utilization_pct: util, status };
+        return { ...p, base_allocated_amount: baseAlloc, allocated_amount: available, spent_amount: spent, topup_amount: topup, rollover_in: fx.rolloverIn, borrowed_in: fx.borrowedIn, lent_out: fx.lentOut, transfer_in: fx.transferIn, transfer_out: fx.transferOut, ledger_delta: ledgerDelta, available_budget: available, remaining_balance: remaining, utilization_pct: util, status };
       });
 
       const rawTotalAllocated = computedPools.reduce((acc, p) => acc + Number(p.available_budget || 0), 0);
@@ -5185,12 +5194,13 @@ input[type="date"]::-webkit-date-and-time-value {
         const fx = effectsByPool.get(pid) || { rolloverIn: 0, borrowedIn: 0, lentOut: 0, transferIn: 0, transferOut: 0, netDelta: 0 };
         // Legacy ledger values are displayed for history only; they do not
         // inflate this month's envelope allocation.
-        const available = Math.max(0, baseAlloc);
+        const ledgerDelta = Number(fx.netDelta || 0);
+        const available = Math.max(0, baseAlloc + ledgerDelta);
         const spent = Number(p.spent_amount || 0);
         const remaining = available - spent;
         const util = available > 0 ? Math.round((spent / available) * 1000) / 10 : (spent > 0 ? 100 : 0);
         const status = remaining < 0 ? 'over_budget' : util >= 80 ? 'warning' : 'healthy';
-        return { ...p, base_allocated_amount: baseAlloc, allocated_amount: available, available_budget: available, rollover_in: fx.rolloverIn, borrowed_in: fx.borrowedIn, lent_out: fx.lentOut, transfer_in: fx.transferIn, transfer_out: fx.transferOut, ledger_delta: fx.netDelta, spent_amount: spent, remaining_balance: remaining, utilization_pct: util, status };
+        return { ...p, base_allocated_amount: baseAlloc, allocated_amount: available, available_budget: available, rollover_in: fx.rolloverIn, borrowed_in: fx.borrowedIn, lent_out: fx.lentOut, transfer_in: fx.transferIn, transfer_out: fx.transferOut, ledger_delta: ledgerDelta, spent_amount: spent, remaining_balance: remaining, utilization_pct: util, status };
       });
 
       const totalIncome = Number(sum.total_income || 0);
