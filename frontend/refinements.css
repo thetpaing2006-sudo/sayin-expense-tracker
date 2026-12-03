@@ -6,9 +6,14 @@
 
 button,
 select,
-input,
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
 summary {
   min-height: var(--touch-target);
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  min-height: 0;
 }
 
 button.small,
