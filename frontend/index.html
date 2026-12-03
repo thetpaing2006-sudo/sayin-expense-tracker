@@ -2281,6 +2281,43 @@ input[type="date"]::-webkit-date-and-time-value {
       background: #eef7fd !important;
       background-image: none !important;
     }
+    /* ==========================================================================
+   FIX: .inline-form.sticky-table-toolbar DARK BLOCK & BUTTON ALIGNMENT
+   ========================================================================== */
+.inline-form.sticky-table-toolbar,
+.sticky-table-toolbar,
+.inline-form.sticky-table-toolbar::before,
+.inline-form.sticky-table-toolbar::after {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  gap: 8px !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 4px 0 !important;
+}
+
+.inline-form.sticky-table-toolbar input,
+.inline-form.sticky-table-toolbar select {
+  min-width: 150px;
+  max-width: 240px;
+  padding: 8px 12px !important;
+  font-size: 13px !important;
+  margin: 0 !important;
+}
+
+.inline-form.sticky-table-toolbar button {
+  padding: 8px 14px !important;
+  font-size: 13px !important;
+  white-space: nowrap !important;
+  margin: 0 !important;
+}
   </style>
   <link rel="stylesheet" href="./refinements.css" />
 </head>
