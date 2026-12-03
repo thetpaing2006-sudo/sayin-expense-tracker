@@ -2318,6 +2318,28 @@ input[type="date"]::-webkit-date-and-time-value {
   white-space: nowrap !important;
   margin: 0 !important;
 }
+    /* ==========================================================================
+   FIX: PREVENT #txSummaryBar FROM OVERLAPPING .tx-filter-bar ABOVE IT
+   ========================================================================== */
+.tx-filter-bar {
+  height: auto !important;
+  min-height: 0 !important;
+  margin-bottom: 16px !important;
+  overflow: visible !important;
+  position: relative !important;
+  z-index: 2 !important;
+}
+
+#txSummaryBar,
+#txSummaryBar.tx-summary-bar,
+.tx-summary-bar {
+  position: relative !important;
+  top: 0 !important;
+  margin-top: 16px !important;
+  margin-bottom: 16px !important;
+  clear: both !important;
+  z-index: 1 !important;
+}
   </style>
   <link rel="stylesheet" href="./refinements.css" />
 </head>
