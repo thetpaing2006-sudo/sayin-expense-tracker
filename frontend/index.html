@@ -9153,6 +9153,16 @@ const apiCache = new Map();
               else expandedMap.delete(gridKey);
               if (!next) clearDashboardDrillSelection();
               renderInlinePanelForGrid(gridEl, gridKey);
+              // On mobile, keep the opened card and its immediately-following
+              // table together in view. Desktop does not scroll back to the card.
+              if (next && window.matchMedia('(max-width: 900px)').matches) {
+                requestAnimationFrame(() => requestAnimationFrame(() => {
+                  const expandedCard = gridEl.querySelector('[data-inline-card].is-expanded') || el;
+                  if (!expandedCard) return;
+                  const targetY = window.scrollY + expandedCard.getBoundingClientRect().top - 12;
+                  window.scrollTo({ top: Math.max(0, targetY), left: 0, behavior: 'smooth' });
+                }));
+              }
             };
             el.addEventListener('click', toggle, true);
             el.addEventListener('keydown', (e) => {
