@@ -512,9 +512,69 @@ async function ensureWalletSchema(db: D1Database) {
       previous_balance REAL NOT NULL, counted_balance REAL NOT NULL, variance REAL NOT NULL,
       notes TEXT, reconciled_by INTEGER, reconciled_at TEXT DEFAULT (datetime('now'))
     )`).run()
+    await db.prepare(`CREATE TABLE IF NOT EXISTS wallet_movements (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id TEXT NOT NULL, wallet_id INTEGER NOT NULL,
+      transaction_id INTEGER, movement_type TEXT NOT NULL, amount REAL NOT NULL,
+      currency TEXT NOT NULL DEFAULT 'MMK', description TEXT, transfer_group TEXT,
+      created_by INTEGER, created_at TEXT DEFAULT (datetime('now'))
+    )`).run()
+    await db.prepare('CREATE INDEX IF NOT EXISTS idx_wallet_movements_account ON wallet_movements(workspace_id, wallet_id, id DESC)').run()
+    await db.prepare('CREATE INDEX IF NOT EXISTS idx_wallet_movements_transaction ON wallet_movements(workspace_id, transaction_id)').run()
+    try { await db.prepare('ALTER TABLE transactions ADD COLUMN wallet_id INTEGER').run() } catch (err: any) {
+      if (!String(err?.message || '').toLowerCase().includes('duplicate column')) throw err
+    }
     walletSchemaReady = true
   })()
   try { await walletSchemaPromise } catch (err) { walletSchemaPromise = null; throw err }
+}
+
+
+function transactionWalletAmount(tx: any): number {
+  const category = String(tx?.category || '').toLowerCase()
+  const notes = String(tx?.notes || '')
+  if (!tx?.wallet_id || category === 'carry to next month' || category === 'carry from previous month'
+      || notes.startsWith('[Sayin Carry Forward]') || notes.startsWith('[Sayin Retro Settlement]')
+      || notes.startsWith('[Sayin Cash Reserve]')) return 0
+  const amount = Math.abs(Number(tx?.amount_mmk || 0))
+  if (!amount) return 0
+  const type = String(tx.entry_type || '').toLowerCase()
+  if (type === 'income') return amount
+  if (type === 'expense') return -amount
+  const category = String(tx.category || '').toLowerCase()
+  return /withdraw|withdrawal|release|cash out/.test(category) ? amount : -amount
+}
+
+async function syncTransactionWallet(db: D1Database, wsId: string, userId: number, txId: number, previous: any | null, next: any | null) {
+  const deltas = new Map<number, { amount: number; currency: string; description: string }>()
+  const add = (tx: any, sign: number, description: string) => {
+    const walletId = Number(tx?.wallet_id || 0), delta = transactionWalletAmount(tx) * sign
+    if (!walletId || !delta) return
+    const existing = deltas.get(walletId)
+    const detail = `${description}: ${String(tx.entry_type || '')} · ${String(tx.category || '')}`.trim()
+    deltas.set(walletId, { amount: (existing?.amount || 0) + delta, currency: String(tx.currency || 'MMK').toUpperCase(), description: detail })
+  }
+  add(previous, -1, 'Transaction edit reversal')
+  add(next, 1, 'Transaction')
+  const statements: any[] = []
+  for (const [walletId, item] of deltas) {
+    if (Math.abs(item.amount) < 0.0000001) continue
+    statements.push(db.prepare(`UPDATE wallet_accounts SET actual_balance = actual_balance + ?, updated_at = datetime('now')
+      WHERE id = ? AND workspace_id = ? AND is_active = 1 AND currency = ?`).bind(item.amount, walletId, wsId, item.currency))
+    statements.push(db.prepare(`INSERT INTO wallet_movements (workspace_id, wallet_id, transaction_id, movement_type, amount, currency, description, created_by)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(wsId, walletId, txId, item.amount > 0 ? 'transaction_in' : 'transaction_out', item.amount, item.currency, item.description, userId))
+  }
+  if (statements.length) await db.batch(statements)
+}
+
+async function validateWalletSelection(db: D1Database, wsId: string, walletValue: any, currency: string): Promise<number | null> {
+  if (walletValue === null || walletValue === undefined || String(walletValue).trim() === '') return null
+  const walletId = Number(walletValue)
+  if (!Number.isSafeInteger(walletId) || walletId < 1) throw new Error('Invalid wallet account')
+  await ensureWalletSchema(db)
+  const account = await db.prepare('SELECT id, currency FROM wallet_accounts WHERE id = ? AND workspace_id = ? AND is_active = 1').bind(walletId, wsId).first<{ id: number; currency: string }>()
+  if (!account) throw new Error('Wallet account not found')
+  if (String(account.currency).toUpperCase() !== String(currency).toUpperCase()) throw new Error(`Wallet currency (${account.currency}) must match transaction currency (${currency}).`)
+  return walletId
 }
 
 async function isPortalAdmin(db: D1Database, email: string): Promise<boolean> {
@@ -1702,6 +1762,33 @@ app.post('/api/workspaces/:wsId/wallets', async (c) => {
   }
 })
 
+app.post('/api/workspaces/:wsId/wallets/transfer', async (c) => {
+  const user = c.get('user'), wsId = c.req.param('wsId'), db = c.env.family_expense_portal_db
+  if (!(await hasWorkspaceAccess(db, wsId, user))) return c.json({ error: 'Forbidden' }, 403)
+  const body = await c.req.json().catch(() => ({}))
+  const fromId = Number(body.from_wallet_id), toId = Number(body.to_wallet_id), amount = Number(body.amount)
+  const notes = String(body.notes || '').trim().slice(0, 500)
+  if (!Number.isSafeInteger(fromId) || !Number.isSafeInteger(toId) || fromId < 1 || toId < 1 || fromId === toId || !Number.isFinite(amount) || amount <= 0)
+    return c.json({ error: 'Choose two different accounts and a positive transfer amount.' }, 400)
+  await ensureWalletSchema(db)
+  const accounts = await db.prepare(`SELECT id, currency, actual_balance FROM wallet_accounts WHERE workspace_id = ? AND is_active = 1 AND id IN (?, ?)`)
+    .bind(wsId, fromId, toId).all<any>()
+  const from = (accounts.results || []).find((x: any) => Number(x.id) === fromId), to = (accounts.results || []).find((x: any) => Number(x.id) === toId)
+  if (!from || !to) return c.json({ error: 'Wallet account not found.' }, 404)
+  if (String(from.currency).toUpperCase() !== String(to.currency).toUpperCase()) return c.json({ error: 'Transfers require matching currencies.' }, 400)
+  if (Number(from.actual_balance) + 0.000001 < amount) return c.json({ error: 'Transfer exceeds the source account balance.' }, 400)
+  const group = crypto.randomUUID(), currency = String(from.currency).toUpperCase(), description = notes || 'Wallet-to-wallet transfer'
+  await db.batch([
+    db.prepare(`UPDATE wallet_accounts SET actual_balance = actual_balance - ?, updated_at = datetime('now') WHERE id = ? AND workspace_id = ?`).bind(amount, fromId, wsId),
+    db.prepare(`UPDATE wallet_accounts SET actual_balance = actual_balance + ?, updated_at = datetime('now') WHERE id = ? AND workspace_id = ?`).bind(amount, toId, wsId),
+    db.prepare(`INSERT INTO wallet_movements (workspace_id, wallet_id, movement_type, amount, currency, description, transfer_group, created_by) VALUES (?, ?, 'transfer_out', ?, ?, ?, ?, ?)`)
+      .bind(wsId, fromId, -amount, currency, description, group, user.id),
+    db.prepare(`INSERT INTO wallet_movements (workspace_id, wallet_id, movement_type, amount, currency, description, transfer_group, created_by) VALUES (?, ?, 'transfer_in', ?, ?, ?, ?, ?)`)
+      .bind(wsId, toId, amount, currency, description, group, user.id)
+  ])
+  return c.json({ success: true, transfer_group: group, amount, currency })
+})
+
 app.post('/api/workspaces/:wsId/wallets/:walletId/reconcile', async (c) => {
   const user = c.get('user'), wsId = c.req.param('wsId'), walletId = Number(c.req.param('walletId'))
   if (!(await hasWorkspaceAccess(c.env.family_expense_portal_db, wsId, user))) return c.json({ error: 'Forbidden' }, 403)
@@ -1717,9 +1804,27 @@ app.post('/api/workspaces/:wsId/wallets/:walletId/reconcile', async (c) => {
     db.prepare(`INSERT INTO wallet_reconciliations (workspace_id, wallet_id, previous_balance, counted_balance, variance, notes, reconciled_by) VALUES (?, ?, ?, ?, ?, ?, ?)`)
       .bind(wsId, walletId, previous, counted, variance, notes || null, user.id),
     db.prepare(`UPDATE wallet_accounts SET actual_balance = ?, updated_at = datetime('now') WHERE id = ? AND workspace_id = ?`)
-      .bind(counted, walletId, wsId)
+      .bind(counted, walletId, wsId),
+    db.prepare(`INSERT INTO wallet_movements (workspace_id, wallet_id, movement_type, amount, currency, description, created_by)
+      SELECT ?, ?, 'reconciliation', ?, currency, ?, ? FROM wallet_accounts WHERE id = ? AND workspace_id = ?`)
+      .bind(wsId, walletId, variance, notes || 'Manual balance reconciliation', user.id, walletId, wsId)
   ])
   return c.json({ success: true, previous_balance: previous, counted_balance: counted, variance })
+})
+
+app.get('/api/workspaces/:wsId/wallets/:walletId/movements', async (c) => {
+  const user = c.get('user'), wsId = c.req.param('wsId'), walletId = Number(c.req.param('walletId'))
+  if (!(await hasWorkspaceAccess(c.env.family_expense_portal_db, wsId, user))) return c.json({ error: 'Forbidden' }, 403)
+  if (!Number.isSafeInteger(walletId) || walletId < 1) return c.json({ error: 'Invalid wallet id' }, 400)
+  const db = c.env.family_expense_portal_db
+  await ensureWalletSchema(db)
+  const { results } = await db.prepare(`SELECT m.*, COALESCE(t.tx_date, m.created_at) AS activity_date,
+    COALESCE(NULLIF(m.description, ''), t.entry_type || ': ' || t.category, m.movement_type) AS activity_description,
+    u.display_name AS created_by_name FROM wallet_movements m
+    LEFT JOIN transactions t ON t.id = m.transaction_id AND t.workspace_id = m.workspace_id
+    LEFT JOIN users u ON u.id = m.created_by
+    WHERE m.workspace_id = ? AND m.wallet_id = ? ORDER BY m.id DESC LIMIT 50`).bind(wsId, walletId).all()
+  return c.json({ data: results || [] })
 })
 
 app.get('/api/workspaces/:wsId/wallets/:walletId/reconciliations', async (c) => {
@@ -2312,6 +2417,7 @@ app.post('/api/workspaces/:wsId/transactions', async (c) => {
     }
 
     await ensureBudgetPoolSchema(c.env.family_expense_portal_db)
+    await ensureWalletSchema(c.env.family_expense_portal_db)
 
     const contentType = c.req.header('content-type') || ''
     const isJson = contentType.includes('application/json')
@@ -2333,6 +2439,7 @@ app.post('/api/workspaces/:wsId/transactions', async (c) => {
     const currency = String(body.currency || wsCurrencyRow?.currency || 'MMK').trim().toUpperCase() || 'MMK'
     const paymentMethod = String(body.payment_method || 'Cash').trim()
     const notes = body.notes ? String(body.notes).trim() : null
+    const walletId = await validateWalletSelection(c.env.family_expense_portal_db, wsId, body.wallet_id, currency)
     const requestedRetroMonth = String(body.retro_settlement_month || '').trim().slice(0, 7)
     const todayMonth = new Date().toISOString().slice(0, 7)
     const retroSettlementMonth = /^\d{4}-\d{2}$/.test(requestedRetroMonth) && requestedRetroMonth > txMonth
@@ -2379,11 +2486,12 @@ app.post('/api/workspaces/:wsId/transactions', async (c) => {
     const result = await c.env.family_expense_portal_db
       .prepare(
         `INSERT INTO transactions
-         (workspace_id, user_id, tx_date, tx_datetime, member_name, entry_type, category, amount_mmk, currency, payment_method, notes, receipt_key, pool_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         (workspace_id, user_id, tx_date, tx_datetime, member_name, entry_type, category, amount_mmk, currency, payment_method, notes, receipt_key, pool_id, wallet_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .bind(wsId, user.id, txDate, txDatetime, memberName, entryType, category, amountMmk, currency, paymentMethod, notes, receiptKey, poolId)
+      .bind(wsId, user.id, txDate, txDatetime, memberName, entryType, category, amountMmk, currency, paymentMethod, notes, receiptKey, poolId, walletId)
       .run()
+    await syncTransactionWallet(c.env.family_expense_portal_db, wsId, user.id, Number(result.meta.last_row_id), null, { wallet_id: walletId, amount_mmk: amountMmk, entry_type: entryType, category, currency, notes })
 
     if (/^\d{4}-\d{2}$/.test(retroSettlementMonth) && retroSettlementMonth > txMonth && entryType === 'Expense') {
       await syncRetroSettlementPair(c.env.family_expense_portal_db, wsId, user.id, Number(result.meta.last_row_id), retroSettlementMonth)
@@ -2393,7 +2501,8 @@ app.post('/api/workspaces/:wsId/transactions', async (c) => {
     }
     return c.json({ success: true, id: result.meta.last_row_id, receipt_key: receiptKey, pool_id: poolId }, 201)
   } catch (err: any) {
-    return c.json({ error: err?.message || 'Failed to save transaction' }, 500)
+    const message = err?.message || 'Failed to save transaction'
+    return c.json({ error: message }, /wallet account|wallet currency|invalid wallet/i.test(message) ? 400 : 500)
   }
 })
 //```[cite: 3, 4, 5]
@@ -2413,10 +2522,11 @@ app.patch('/api/workspaces/:wsId/transactions/:id', async (c) => {
     if (!id) return c.json({ error: 'Invalid transaction id' }, 400)
 
     await ensureBudgetPoolSchema(c.env.family_expense_portal_db)
+    await ensureWalletSchema(c.env.family_expense_portal_db)
     const existing = await c.env.family_expense_portal_db
       .prepare('SELECT * FROM transactions WHERE id = ? AND workspace_id = ?')
       .bind(id, wsId)
-      .first<{ tx_date: string; tx_month: string; member_name: string; entry_type: string; category: string; amount_mmk: number; currency?: string; payment_method: string; notes: string | null; receipt_key: string | null; pool_id: number | null }>()
+      .first<any>()
     if (!existing) return c.json({ error: 'Transaction not found' }, 404)
 
     const contentType = c.req.header('content-type') || ''
@@ -2442,6 +2552,7 @@ app.patch('/api/workspaces/:wsId/transactions/:id', async (c) => {
       ? requestedRetroMonth
       : (String(txDate).slice(0, 7) < todayMonth ? todayMonth : '')
     const poolId = body.pool_id !== undefined ? (body.pool_id ? Number(body.pool_id) : null) : existing.pool_id
+    const walletId = body.wallet_id !== undefined ? await validateWalletSelection(c.env.family_expense_portal_db, wsId, body.wallet_id, currency) : (existing.wallet_id ? Number(existing.wallet_id) : null)
     const removeReceipt = String(body.remove_receipt || '').toLowerCase() === 'true' || String(body.remove_receipt || '') === '1'
     const uploadedFile = !isJson ? body.receipt : null
     const hasUploadedFile = uploadedFile && typeof uploadedFile === 'object' && 'arrayBuffer' in uploadedFile && Number((uploadedFile as File).size || 0) > 0
@@ -2465,11 +2576,12 @@ app.patch('/api/workspaces/:wsId/transactions/:id', async (c) => {
     await c.env.family_expense_portal_db
       .prepare(
         `UPDATE transactions
-         SET tx_date = ?, member_name = ?, entry_type = ?, category = ?, amount_mmk = ?, currency = ?, payment_method = ?, notes = ?, receipt_key = ?, pool_id = ?
+         SET tx_date = ?, member_name = ?, entry_type = ?, category = ?, amount_mmk = ?, currency = ?, payment_method = ?, notes = ?, receipt_key = ?, pool_id = ?, wallet_id = ?
          WHERE id = ? AND workspace_id = ?`
       )
-      .bind(txDate, memberName, entryType, category, amountMmk, currency, paymentMethod, notes, receiptKey, poolId, id, wsId)
+      .bind(txDate, memberName, entryType, category, amountMmk, currency, paymentMethod, notes, receiptKey, poolId, walletId, id, wsId)
       .run()
+    await syncTransactionWallet(c.env.family_expense_portal_db, wsId, user.id, id, existing, { wallet_id: walletId, amount_mmk: amountMmk, entry_type: entryType, category, currency, notes })
 
     const wasAutoReserve = existing.entry_type === 'Saving'
       && existing.category === 'Saving Reserve'
@@ -2517,7 +2629,8 @@ app.patch('/api/workspaces/:wsId/transactions/:id', async (c) => {
       .first()
     return c.json({ success: true, data: updated, receipt_key: receiptKey })
   } catch (err: any) {
-    return c.json({ error: err?.message || 'Failed to update transaction' }, 500)
+    const message = err?.message || 'Failed to update transaction'
+    return c.json({ error: message }, /wallet account|wallet currency|invalid wallet/i.test(message) ? 400 : 500)
   }
 })
 
@@ -2528,13 +2641,16 @@ app.delete('/api/workspaces/:wsId/transactions/:id', async (c) => {
   if (!(await hasWorkspaceAccess(c.env.family_expense_portal_db, wsId, user))) return c.json({ error: 'Forbidden' }, 403)
   if (!id) return c.json({ error: 'Invalid transaction id' }, 400)
 
-  const existing = await c.env.family_expense_portal_db
-    .prepare('SELECT id, receipt_key, tx_month, entry_type, category, notes FROM transactions WHERE id = ? AND workspace_id = ?')
+  const db = c.env.family_expense_portal_db
+  await ensureWalletSchema(db)
+  const existing = await db
+    .prepare('SELECT id, receipt_key, tx_month, entry_type, category, notes, amount_mmk, currency, wallet_id FROM transactions WHERE id = ? AND workspace_id = ?')
     .bind(id, wsId)
-    .first<{ id: number; receipt_key: string | null; tx_month: string; entry_type: string; category: string; notes: string | null }>()
+    .first<any>()
   if (!existing) return c.json({ error: 'Transaction not found' }, 404)
 
   if (existing.receipt_key) await c.env.family_expense_receipts.delete(existing.receipt_key).catch(() => {})
+  await syncTransactionWallet(db, wsId, user.id, id, existing, null)
   await c.env.family_expense_portal_db
     .prepare('DELETE FROM transactions WHERE id = ? AND workspace_id = ?')
     .bind(id, wsId)
@@ -2906,9 +3022,11 @@ app.post('/api/workspaces/:wsId/transactions/batch-delete', async (c) => {
 
   const db = c.env.family_expense_portal_db
   await ensureBudgetPoolSchema(db)
+  await ensureWalletSchema(db)
   const uniqueIds = [...new Set(ids)]
-  const rows = await Promise.all(uniqueIds.map((id) => db.prepare('SELECT id, receipt_key, tx_month, currency FROM transactions WHERE id = ? AND workspace_id = ?').bind(id, wsId).first<any>()))
+  const rows = await Promise.all(uniqueIds.map((id) => db.prepare('SELECT id, receipt_key, tx_month, currency, wallet_id, amount_mmk, entry_type, category FROM transactions WHERE id = ? AND workspace_id = ?').bind(id, wsId).first<any>()))
   const existing = rows.filter(Boolean)
+  for (const row of existing) await syncTransactionWallet(db, wsId, user.id, Number(row.id), row, null)
   if (existing.length) await db.batch(existing.map((row: any) => db.prepare('DELETE FROM transactions WHERE id = ? AND workspace_id = ?').bind(row.id, wsId)))
   for (const row of existing) {
     if (row.receipt_key) await c.env.family_expense_receipts.delete(row.receipt_key).catch(() => {})
