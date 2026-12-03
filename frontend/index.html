@@ -9004,6 +9004,23 @@ const apiCache = new Map();
         return null;
       }
 
+      function revealExpandedData(gridEl, categoryKey) {
+        // The panel redraw replaces its rows. Wait for layout, then bring the
+        // newly revealed detail row into view (never scroll back to the KPI card).
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          const toggleRow = [...gridEl.querySelectorAll('.inline-card-panel [data-cat-toggle]')]
+            .find((el) => el.dataset.catToggle === categoryKey);
+          const detailRow = toggleRow?.nextElementSibling;
+          if (!detailRow?.classList.contains('cat-nested-row')) return;
+          const rect = detailRow.getBoundingClientRect();
+          const margin = 24;
+          if (rect.top >= margin && rect.bottom <= window.innerHeight - margin) return;
+          const currentY = window.scrollY || document.documentElement.scrollTop || 0;
+          const targetY = Math.max(0, currentY + rect.top - 88);
+          window.scrollTo({ top: targetY, left: 0, behavior: 'smooth' });
+        }));
+      }
+
       function renderInlinePanelForGrid(gridEl, gridKey) {
         if (!gridEl) return;
         gridEl.querySelectorAll('.inline-card-panel').forEach((el) => el.remove());
@@ -9060,6 +9077,7 @@ const apiCache = new Map();
             openCatsSet.clear();
             if (shouldOpen) openCatsSet.add(cKey);
             renderInlinePanelForGrid(gridEl, gridKey);
+            if (shouldOpen) revealExpandedData(gridEl, cKey);
           });
         });
 
@@ -9077,6 +9095,7 @@ const apiCache = new Map();
           openCatsSet.clear();
           openCatsSet.add(cKey);
           renderInlinePanelForGrid(gridEl, gridKey);
+          revealExpandedData(gridEl, cKey);
         });
 
         panel.querySelector('[data-inline-close]')?.addEventListener('click', (e) => {
