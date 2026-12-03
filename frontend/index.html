@@ -9134,14 +9134,6 @@ const apiCache = new Map();
               else expandedMap.delete(gridKey);
               if (!next) clearDashboardDrillSelection();
               renderInlinePanelForGrid(gridEl, gridKey);
-              if (next && window.innerWidth <= 900) {
-                requestAnimationFrame(() => {
-                  const targetCard = gridEl.querySelector('[data-inline-card].is-expanded') || el;
-                  if (targetCard && typeof targetCard.scrollIntoView === 'function') {
-                    targetCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                  }
-                });
-              }
             };
             el.addEventListener('click', toggle, true);
             el.addEventListener('keydown', (e) => {
