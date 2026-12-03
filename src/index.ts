@@ -1863,6 +1863,33 @@ app.post('/api/workspaces/:wsId/wallets', async (c) => {
   }
 })
 
+app.patch('/api/workspaces/:wsId/wallets/:walletId', async (c) => {
+  const user = c.get('user'), wsId = c.req.param('wsId'), walletId = Number(c.req.param('walletId'))
+  const db = c.env.family_expense_portal_db
+  if (!(await hasWorkspaceAccess(db, wsId, user))) return c.json({ error: 'Forbidden' }, 403)
+  if (!Number.isSafeInteger(walletId) || walletId < 1) return c.json({ error: 'Invalid wallet id' }, 400)
+  const body = await c.req.json().catch(() => ({}))
+  const accountName = String(body.account_name || '').trim()
+  const accountType = String(body.account_type || 'Cash').trim()
+  const paymentMethod = normalizePaymentMethod(body.payment_method !== undefined ? body.payment_method : accountType)
+  const ownerName = String(body.owner_name || '').trim()
+  if (!accountName || accountName.length > 80 || !accountType || accountType.length > 40 || !paymentMethod || paymentMethod.length > 40 || ownerName.length > 80)
+    return c.json({ error: 'Enter a valid account name, type, owner, and payment method.' }, 400)
+  await ensureWalletSchema(db)
+  const existing = await db.prepare('SELECT id FROM wallet_accounts WHERE id = ? AND workspace_id = ? AND is_active = 1').bind(walletId, wsId).first()
+  if (!existing) return c.json({ error: 'Wallet account not found' }, 404)
+  try {
+    await db.prepare(`UPDATE wallet_accounts SET account_name = ?, account_type = ?, payment_method = ?, owner_name = ?, updated_at = datetime('now')
+      WHERE id = ? AND workspace_id = ? AND is_active = 1`)
+      .bind(accountName, accountType, paymentMethod, ownerName, walletId, wsId).run()
+    const row = await db.prepare('SELECT * FROM wallet_accounts WHERE id = ? AND workspace_id = ?').bind(walletId, wsId).first()
+    return c.json({ success: true, data: row })
+  } catch (err: any) {
+    if (String(err?.message || '').includes('UNIQUE')) return c.json({ error: 'An account with that name already exists in this workspace.' }, 409)
+    throw err
+  }
+})
+
 app.post('/api/workspaces/:wsId/wallets/:walletId/fund', async (c) => {
   const user = c.get('user'), wsId = c.req.param('wsId'), walletId = Number(c.req.param('walletId'))
   const db = c.env.family_expense_portal_db
