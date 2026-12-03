@@ -9005,16 +9005,19 @@ const apiCache = new Map();
       }
 
       function scrollToExpandedRow(gridEl, categoryKey) {
-        requestAnimationFrame(() => requestAnimationFrame(() => {
+        // Prevent the browser from anchoring to content below the card while the
+        // inline panel is removed and rebuilt (which otherwise fights this scroll).
+        if (gridEl) gridEl.style.overflowAnchor = 'none';
+        requestAnimationFrame(() => requestAnimationFrame(() => window.setTimeout(() => {
           const activeRow = [...gridEl.querySelectorAll('.inline-card-panel [data-cat-toggle]')]
             .find((el) => el.dataset.catToggle === categoryKey);
           if (!activeRow) return;
+          // Cancel a competing scroll animation, then measure after panel layout settles.
           const currentY = window.scrollY || document.documentElement.scrollTop || 0;
-          // Stop any still-running card scroll before calculating the final page position.
           window.scrollTo({ top: currentY, left: 0, behavior: 'instant' });
-          const targetY = Math.max(0, currentY + activeRow.getBoundingClientRect().top - 96);
+          const targetY = Math.max(0, window.scrollY + activeRow.getBoundingClientRect().top - 24);
           window.scrollTo({ top: targetY, left: 0, behavior: 'smooth' });
-        }));
+        }, 80)));
       }
 
       function renderInlinePanelForGrid(gridEl, gridKey) {
