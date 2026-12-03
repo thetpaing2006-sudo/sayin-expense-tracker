@@ -2061,6 +2061,39 @@ input[type="date"]::-webkit-date-and-time-value {
       backdrop-filter: none !important;
       padding: 2px 4px !important;
     }
+    /* ==========================================================================
+       FIX: FILTER BAR, RESET BUTTON & TRANSACTION SUMMARY ROWS
+       ========================================================================== */
+    .tx-filter-bar,
+    .tx-summary,
+    .tx-summary-row,
+    .tx-summary-item {
+      border-radius: 20px !important;
+    }
+
+    /* Filter ထဲက Reset Filters ခလုတ်နှင့် action ခလုတ်များကို သပ်ရပ်သော ဘေးတိုက် padding ပေးရန် */
+    .tx-filter-bar button,
+    .table-local-toolbar button {
+      border-radius: 12px !important;
+      padding: 8px 16px !important;
+      min-height: 36px;
+      white-space: nowrap;
+    }
+
+    /* Summary bar (Filtered Income / Expense / Net Balance) များ ရှည်လျားနေပါက pill မဖြစ်စေရန် */
+    .tx-summary-card,
+    .tx-summary-bar,
+    [class*="summary"] button,
+    [class*="filter"] > button {
+      border-radius: 14px !important;
+    }
+
+    /* Card များထဲက စာသားများ အနားသတ်မကပ်စေရန် */
+    .tx-filter-bar,
+    .drilldown-card,
+    .inline-card-panel {
+      padding: 16px !important;
+    }
   </style>
   <link rel="stylesheet" href="./refinements.css" />
 </head>
