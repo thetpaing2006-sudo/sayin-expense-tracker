@@ -2,7 +2,7 @@
 <html lang="my" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#071b2e" />
   <link id="pwaManifestLink" rel="manifest" href="data:application/manifest+json,%7B%22name%22%3A%22Sayin%20%E2%80%94%20Budget%20Pool%20Portal%22%2C%22short_name%22%3A%22Sayin%22%2C%22start_url%22%3A%22.%2F%22%2C%22scope%22%3A%22.%2F%22%2C%22display%22%3A%22standalone%22%2C%22orientation%22%3A%22portrait-primary%22%2C%22background_color%22%3A%22%23051221%22%2C%22theme_color%22%3A%22%23071b2e%22%2C%22icons%22%3A%5B%7B%22src%22%3A%22.%2Fsayin-logo-cropped-transparent.png%22%2C%22sizes%22%3A%22512x512%22%2C%22type%22%3A%22image%2Fpng%22%2C%22purpose%22%3A%22any%22%7D%5D%7D" />
   <meta name="mobile-web-app-capable" content="yes" />
@@ -11,7 +11,7 @@
   <meta name="apple-mobile-web-app-title" content="Sayin" />
   <link id="appleTouchIconLink" rel="apple-touch-icon" sizes="180x180" href="./sayin-logo.png" />
   <link rel="icon" type="image/png" sizes="32x32" href="./sayin-logo.png?v=1" />
-<link rel="icon" type="image/png" sizes="192x192" href="./sayin-logo.png?v=1" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./sayin-logo.png?v=1" />
   <title>Sayin — စာရင်း & Budget Pool Portal</title>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
   <style>
@@ -1549,7 +1549,7 @@ input[type="date"]::-webkit-date-and-time-value {
       .container { max-width: 100% !important; overflow-x: clip; }
       #txFilterBar { grid-template-columns: minmax(0, 1fr); }
     }
-  
+
     /* Interactive Chart Zoom Inspector Modal */
     .chart-inspect-card {
       position: relative;
@@ -1736,7 +1736,7 @@ input[type="date"]::-webkit-date-and-time-value {
       }
     }
 
-  
+
     /* ================= INLINE CARD CATEGORY-MAPPED ACCORDION PANEL ================= */
     .kpi[data-inline-card] {
       cursor: pointer;
@@ -1866,6 +1866,7 @@ input[type="date"]::-webkit-date-and-time-value {
     }
 
   </style>
+  <link rel="stylesheet" href="./refinements.css" />
 </head>
 <body>
   <div class="container">
@@ -2024,12 +2025,23 @@ input[type="date"]::-webkit-date-and-time-value {
               <form id="walletCreateForm" class="grid-4">
                 <div><label for="walletName">Account name</label><input id="walletName" required maxlength="80" placeholder="e.g. Household Cash" /></div>
                 <div><label for="walletType">Type</label><select id="walletType"><option>Cash</option><option>Bank</option><option>KBZPay</option><option>WavePay</option><option>AYA Pay</option><option>Other</option></select></div>
-                <div><label for="walletOwner">Owner</label><input id="walletOwner" maxlength="80" placeholder="Husband / Wife / Shared" /></div>
+                <div><label for="walletOwner">Owner</label><select id="walletOwner" required><option value="">Choose a family member</option></select></div>
                 <div><label for="walletCurrency">Currency</label><input id="walletCurrency" required maxlength="8" value="MMK" /></div>
+                <div><label for="walletPaymentMethod">Payment method</label><select id="walletPaymentMethod" required><option value="">Choose a payment method</option></select></div>
                 <div><label for="walletOpening">Current / opening balance</label><input id="walletOpening" type="number" min="0" step="0.01" value="0" required /></div>
                 <div style="display:flex;align-items:end;"><button type="submit" class="primary">Add Account</button></div>
               </form>
               <p class="muted" style="font-size:12px;margin-bottom:0;">Wallet နှင့်ချိတ်ထားသော Income/Expense/Saving transaction များက balance ကို အလိုအလျောက်ပြောင်းမည်။ Edit/Delete လုပ်လျှင်လည်း ပြန်ညှိပေးမည်။ Wallet မရွေးထားသော transaction များက မသက်ရောက်ပါ။</p>
+            </div>
+            <div class="card">
+              <h3>Manual Wallet Fund</h3>
+              <form id="walletFundForm" class="grid-4">
+                <div><label for="walletFundWallet">Wallet</label><select id="walletFundWallet" required><option value="">Choose account</option></select></div>
+                <div><label for="walletFundAmount">Amount</label><input id="walletFundAmount" type="number" min="0.01" step="any" required /></div>
+                <div><label for="walletFundNotes">Note</label><input id="walletFundNotes" maxlength="500" placeholder="Optional source / note" /></div>
+                <div style="display:flex;align-items:end;"><button class="primary" type="submit">Add Fund</button></div>
+              </form>
+              <p class="muted" style="font-size:12px;margin-bottom:0;">Manual funding ကို Income/Expense စာရင်းထဲမထည့်ဘဲ Wallet ledger ထဲမှာသာ မှတ်တမ်းတင်မည်။</p>
             </div>
             <div class="card">
               <h3>Transfer Between Wallets</h3>
@@ -2042,7 +2054,7 @@ input[type="date"]::-webkit-date-and-time-value {
               </form>
               <p class="muted" style="font-size:12px;margin-bottom:0;">အကောင့်အချင်းချင်း လွှဲပြောင်းမှုကို Income/Expense အဖြစ်မသတ်မှတ်ဘဲ Wallet နှစ်ခုကြားသာ ရွှေ့ပေးသည်။ Currency တူရမည်။</p>
             </div>
-            <div class="card"><h3>Recent Wallet Activity</h3><div class="table-wrap"><table><thead><tr><th>Date</th><th>Account</th><th>Activity</th><th>Amount</th><th>By</th></tr></thead><tbody id="walletHistoryBody"></tbody></table></div><div id="walletHistoryEmpty" class="muted hidden">Wallet activity မှတ်တမ်းမရှိသေးပါ။</div></div>
+            <div class="card"><h3 id="walletActivityTitle">Selected Wallet Activity</h3><div class="table-wrap"><table><thead><tr><th>Date</th><th>Account</th><th>Activity</th><th>Amount</th><th>By</th></tr></thead><tbody id="walletHistoryBody"></tbody></table></div><div id="walletHistoryEmpty" class="muted">Choose “Details” on a wallet to load activity.</div></div>
           </section>
 
           <!-- Homepage Hub Tab -->
@@ -2407,7 +2419,7 @@ input[type="date"]::-webkit-date-and-time-value {
               </div>
 
               <div class="tx-filter-bar" id="txFilterBar">
-              
+
                 <div class="tx-filter-field">
                   <label for="txFromDate">From Date (မှ)</label>
                   <input type="date" id="txFromDate" />
@@ -3012,9 +3024,9 @@ input[type="date"]::-webkit-date-and-time-value {
                 <select id="txPayment"></select>
               </div>
               <div>
-                <label for="txWallet">Wallet Account (optional)</label>
-                <select id="txWallet"><option value="">Do not link a wallet</option></select>
-                <div class="muted" style="margin-top:4px;">Updates this real-world balance; currency must match.</div>
+                <label for="txWallet">Wallet Account</label>
+                <select id="txWallet"><option value="auto">Auto — member + payment method</option><option value="">Do not link a wallet</option></select>
+                <div class="muted" id="txWalletMatchHint" style="margin-top:4px;">Auto selects the unique matching wallet; choose an account or opt out.</div>
               </div>
               <div style="grid-column: span 2;">
                 <label for="txNotes">Notes</label>
@@ -3965,44 +3977,101 @@ const apiCache = new Map();
     }
 
 
+    const walletDetailCache = new Map()
+    const walletPaymentFallback = (w) => String(w?.payment_method || (String(w?.account_type || '').toLowerCase() === 'bank' ? 'Bank Transfer' : w?.account_type || '')).trim()
+    const walletFamilyMembers = () => {
+      const members = [...new Set((Array.isArray(state.settings?.members) ? state.settings.members : []).map((m) => String(m || '').trim()).filter(Boolean))]
+      return members.length ? members : [String(state.user?.display_name || '').trim()].filter(Boolean)
+    }
+    const walletPaymentMethods = () => {
+      const methods = [...new Set((Array.isArray(state.settings?.payment_methods) ? state.settings.payment_methods : []).map((m) => String(m || '').trim()).filter(Boolean))]
+      ;(state.wallets || []).forEach((w) => { const method = walletPaymentFallback(w); if (method && !methods.includes(method)) methods.push(method) })
+      return methods.length ? methods : ['Cash', 'Bank Transfer']
+    }
+    function renderWalletCreateOptions() {
+      const owner = $('walletOwner'), payment = $('walletPaymentMethod')
+      if (owner) owner.innerHTML = '<option value="">Choose a family member</option>' + walletFamilyMembers().map((m) => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('')
+      if (payment) payment.innerHTML = '<option value="">Choose a payment method</option>' + walletPaymentMethods().map((m) => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('')
+    }
+    function walletSelectOptions(wallets, emptyLabel = 'Choose account') {
+      return `<option value="">${escapeHtml(emptyLabel)}</option>` + wallets.map((w) => `<option value="${Number(w.id)}">${escapeHtml(w.account_name)} · ${escapeHtml(w.currency)}</option>`).join('')
+    }
+    function renderWalletReconciliationHistory(host, rows, currency) {
+      const list = Array.isArray(rows) ? rows : []
+      host.innerHTML = list.length ? `<div class="wallet-history-list">${list.slice(0, 12).map((r) => `<div class="wallet-history-item"><span>${escapeHtml(r.reconciled_at || r.created_at || r.date || '')}</span><strong>${fmtNum(r.counted_balance ?? r.actual_balance ?? 0)} ${escapeHtml(currency)}</strong><span class="${Number(r.variance || 0) < 0 ? 'exp' : Number(r.variance || 0) > 0 ? 'inc' : 'muted'}">Variance ${Number(r.variance || 0) >= 0 ? '+' : ''}${fmtNum(r.variance || 0)}</span></div>`).join('')}</div>` : '<div class="muted">No reconciliation history yet.</div>'
+    }
+    function renderWalletDetailData(detailHost, wallet, movements, reconciliations) {
+      const rows = (Array.isArray(movements) ? movements : []).slice().sort((a, b) => String(b.activity_date || b.created_at || '').localeCompare(String(a.activity_date || a.created_at || ''))).slice(0, 40)
+      detailHost.innerHTML = `<div class="wallet-detail-columns"><div><strong>Movements</strong>${rows.length ? `<div class="wallet-history-list">${rows.map((r) => `<div class="wallet-history-item"><span>${escapeHtml(r.activity_date || r.created_at || '')}</span><span>${escapeHtml(r.activity_description || r.movement_type || '')}</span><strong class="${Number(r.amount) < 0 ? 'exp' : 'inc'}">${Number(r.amount) >= 0 ? '+' : ''}${fmtNum(r.amount)} ${escapeHtml(r.currency || wallet.currency)}</strong></div>`).join('')}</div>` : '<div class="muted">No movements yet.</div>'}</div><div><strong>Reconciliation history</strong><div data-wallet-reconciliation-history></div></div></div>`
+      renderWalletReconciliationHistory(detailHost.querySelector('[data-wallet-reconciliation-history]'), reconciliations, wallet.currency)
+    }
+    async function loadWalletDetails(walletId, detailHost, wallet) {
+      const cacheKey = String(walletId), cached = walletDetailCache.get(cacheKey)
+      if (cached && Date.now() - cached.loadedAt < 15000) { renderWalletDetailData(detailHost, wallet, cached.movements, cached.reconciliations); return }
+      detailHost.innerHTML = '<div class="muted wallet-detail-loading">Loading selected wallet activity…</div>'
+      try {
+        const [movementRes, reconciliationRes] = await Promise.all([
+          apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/wallets/${Number(walletId)}/movements`),
+          apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/wallets/${Number(walletId)}/reconciliations`)
+        ])
+        const movements = movementRes.data || movementRes.movements || [], reconciliations = reconciliationRes.data || reconciliationRes.reconciliations || []
+        walletDetailCache.set(cacheKey, { loadedAt: Date.now(), movements, reconciliations })
+        renderWalletDetailData(detailHost, wallet, movements, reconciliations)
+      } catch (err) { detailHost.innerHTML = `<div class="muted">Unable to load wallet history: ${escapeHtml(err.message || 'Unknown error')}</div>` }
+    }
     async function loadWallets() {
       if (!state.wsId) return
       const res = await apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/wallets`)
       state.wallets = res.data || []
+      walletDetailCache.clear()
       await renderWallets()
     }
 
     async function renderWallets() {
-      const cards = $('walletCards'), total = $('walletTotals'), body = $('walletHistoryBody')
-      if (!cards || !total || !body) return
+      const cards = $('walletCards'), total = $('walletTotals')
+      if (!cards || !total) return
       const wallets = state.wallets || []
-      const walletOptions = '<option value="">Choose account</option>' + wallets.map((w) => `<option value="${Number(w.id)}">${escapeHtml(w.account_name)} · ${escapeHtml(w.currency)}</option>`).join('')
+      renderWalletCreateOptions()
+      const walletOptions = walletSelectOptions(wallets)
       if ($('walletTransferFrom')) $('walletTransferFrom').innerHTML = walletOptions
       if ($('walletTransferTo')) $('walletTransferTo').innerHTML = walletOptions
+      if ($('walletFundWallet')) $('walletFundWallet').innerHTML = walletOptions
       if ($('walletCurrency') && $('walletCurrency').value === 'MMK') $('walletCurrency').value = state.settings?.currency || 'MMK'
       const totalsByCurrency = new Map()
       wallets.forEach((w) => totalsByCurrency.set(w.currency, (totalsByCurrency.get(w.currency) || 0) + Number(w.actual_balance || 0)))
       total.innerHTML = [...totalsByCurrency].map(([cur, amount]) => `<div class="kpi inc-border"><div class="label">Real-world Wallet Total</div><div class="val inc">${fmtNum(amount)} ${escapeHtml(cur)}</div><div class="sub">Across ${wallets.filter(w => w.currency === cur).length} account(s)</div></div>`).join('')
-      cards.innerHTML = wallets.map((w) => `<div class="pool-card"><div class="pool-header"><div><div class="pool-title">${escapeHtml(w.account_name)}</div><div class="muted" style="font-size:12px;">${escapeHtml(w.account_type)}${w.owner_name ? ` · ${escapeHtml(w.owner_name)}` : ''}</div></div><span class="mini-badge">${escapeHtml(w.currency)}</span></div><div class="pool-metrics"><div><span class="m-lbl">Current balance</span><strong class="rem-ok">${fmtNum(w.actual_balance)} ${escapeHtml(w.currency)}</strong></div><div><span class="m-lbl">Last reconciled</span><strong>${escapeHtml(w.last_reconciled_at || 'Not yet')}</strong></div></div><form class="wallet-reconcile-form" data-wallet-id="${Number(w.id)}"><label>Counted balance now (${escapeHtml(w.currency)})</label><input name="counted_balance" type="number" min="0" step="0.01" required value="${Number(w.actual_balance || 0)}"/><input name="notes" maxlength="500" placeholder="Optional note (cash count / statement date)" style="margin-top:6px;"/><button class="small primary" type="submit" style="margin-top:8px;">Reconcile</button></form></div>`).join('')
+      cards.innerHTML = wallets.map((w) => {
+        const counted = w.last_counted_balance, variance = w.last_variance, safeId = Number(w.id)
+        return `<details class="pool-card wallet-card" data-wallet-details="${safeId}"><summary class="wallet-card-summary"><div class="pool-header"><div><div class="pool-title">${escapeHtml(w.account_name)}</div><div class="muted" style="font-size:12px;">${escapeHtml(w.account_type)}${w.owner_name ? ` · ${escapeHtml(w.owner_name)}` : ''}${walletPaymentFallback(w) ? ` · ${escapeHtml(walletPaymentFallback(w))}` : ''}</div></div><span class="mini-badge">${escapeHtml(w.currency)}</span></div><div class="pool-metrics"><div><span class="m-lbl">Tracked balance</span><strong class="rem-ok">${fmtNum(w.actual_balance)} ${escapeHtml(w.currency)}</strong></div><div><span class="m-lbl">Last counted actual</span><strong>${counted === null || counted === undefined ? 'Not yet' : `${fmtNum(counted)} ${escapeHtml(w.currency)}`}</strong></div></div><div class="wallet-card-variance"><span>Last variance</span><strong class="${Number(variance || 0) < 0 ? 'exp' : Number(variance || 0) > 0 ? 'inc' : 'muted'}">${variance === null || variance === undefined ? '—' : `${Number(variance) >= 0 ? '+' : ''}${fmtNum(variance)} ${escapeHtml(w.currency)}`}</strong></div><span class="wallet-details-toggle">Details <span aria-hidden="true">⌄</span></span></summary><div class="wallet-detail-panel"><form class="wallet-reconcile-form" data-wallet-id="${safeId}"><label>Counted balance now (${escapeHtml(w.currency)})</label><input name="counted_balance" type="number" min="0" step="0.01" required value="${Number(counted ?? w.actual_balance ?? 0)}"/><div class="wallet-variance-preview" data-wallet-variance-preview>Computed variance preview: —</div><input name="notes" maxlength="500" placeholder="Optional note (cash count / statement date)" style="margin-top:6px;"/><button class="small primary" type="submit" style="margin-top:8px;">Reconcile</button></form><div class="wallet-on-demand-history" data-wallet-history="${safeId}"><div class="muted">Open Details to load movements and reconciliation history.</div></div></div></details>`
+      }).join('')
       $('walletEmpty')?.classList.toggle('hidden', wallets.length > 0)
-      const hist = []
-      for (const w of wallets) {
-        const r = await apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/wallets/${Number(w.id)}/movements`).catch(() => ({data:[]}))
-        for (const row of r.data || []) hist.push({...row, account_name:w.account_name, currency:w.currency})
-      }
-      hist.sort((a,b) => String(b.activity_date || b.created_at).localeCompare(String(a.activity_date || a.created_at)))
-      body.innerHTML = hist.slice(0,40).map((r) => `<tr><td>${escapeHtml(r.activity_date || r.created_at || '')}</td><td>${escapeHtml(r.account_name)}</td><td>${escapeHtml(r.activity_description || r.movement_type || '')}</td><td style="color:${Number(r.amount) >= 0 ? 'var(--income)' : 'var(--expense)'}">${Number(r.amount) >= 0 ? '+' : ''}${fmtNum(r.amount)} ${escapeHtml(r.currency)}</td><td>${escapeHtml(r.created_by_name || '')}</td></tr>`).join('')
-      $('walletHistoryEmpty')?.classList.toggle('hidden', hist.length > 0)
+      cards.querySelectorAll('details[data-wallet-details]').forEach((detail) => {
+        const id = Number(detail.dataset.walletDetails), wallet = wallets.find((w) => Number(w.id) === id), panel = detail.querySelector('[data-wallet-history]')
+        detail.addEventListener('toggle', () => { if (detail.open && wallet && panel) loadWalletDetails(id, panel, wallet) })
+        const input = detail.querySelector('[name="counted_balance"]'), preview = detail.querySelector('[data-wallet-variance-preview]'), tracked = Number(wallet?.actual_balance || 0)
+        const updatePreview = () => { const countedNow = Number(input?.value || 0); if (preview) preview.textContent = `Computed variance preview: ${countedNow - tracked >= 0 ? '+' : ''}${fmtNum(countedNow - tracked)} ${wallet?.currency || ''}` }
+        input?.addEventListener('input', updatePreview); updatePreview()
+      })
     }
 
     $('walletCreateForm')?.addEventListener('submit', async (event) => {
       event.preventDefault()
       const form = event.currentTarget
       try {
-        await apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/wallets`, {method:'POST', body:JSON.stringify({account_name:$('walletName').value.trim(),account_type:$('walletType').value,owner_name:$('walletOwner').value.trim(),currency:$('walletCurrency').value.trim().toUpperCase(),actual_balance:Number($('walletOpening').value)})})
+        await apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/wallets`, {method:'POST', body:JSON.stringify({account_name:$('walletName').value.trim(),account_type:$('walletType').value,owner_name:$('walletOwner').value.trim(),payment_method:$('walletPaymentMethod').value,currency:$('walletCurrency').value.trim().toUpperCase(),actual_balance:Number($('walletOpening').value)})})
         form.reset(); $('walletCurrency').value = state.settings?.currency || 'MMK'; $('walletOpening').value='0'
         await loadWallets(); toast('Wallet account added','success')
       } catch (err) { toast(err.message,'error') }
+    })
+    $('walletFundForm')?.addEventListener('submit', async (event) => {
+      event.preventDefault()
+      const walletId = Number($('walletFundWallet')?.value || 0)
+      try {
+        if (!walletId) throw new Error('Choose a wallet account')
+        await apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/wallets/${walletId}/fund`, { method: 'POST', body: JSON.stringify({ amount: Number($('walletFundAmount').value), notes: $('walletFundNotes').value.trim() }) })
+        $('walletFundAmount').value = ''; $('walletFundNotes').value = ''
+        walletDetailCache.delete(String(walletId)); await loadWallets(); toast('Wallet fund recorded', 'success')
+      } catch (err) { toast(err.message, 'error') }
     })
     $('walletCards')?.addEventListener('submit', async (event) => {
       const form = event.target.closest('.wallet-reconcile-form')
@@ -4011,7 +4080,7 @@ const apiCache = new Map();
       const walletId = Number(form.dataset.walletId), data = new FormData(form)
       try {
         const result = await apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/wallets/${walletId}/reconcile`, {method:'POST',body:JSON.stringify({counted_balance:Number(data.get('counted_balance')),notes:String(data.get('notes')||'')})})
-        await loadWallets()
+        walletDetailCache.delete(String(walletId)); await loadWallets()
         const diff = Number(result.variance || 0)
         toast(`Reconciled. Difference: ${diff >= 0 ? '+' : ''}${fmtNum(diff)}`,'success')
       } catch(err) { toast(err.message,'error') }
@@ -4075,7 +4144,8 @@ const apiCache = new Map();
         if ($('currencyLabel')) $('currencyLabel').textContent = $('txCurrency')?.value || baseCur;
         if ($('txBasePreviewHint')) $('txBasePreviewHint').textContent = `Entered amount ကို ဒီ currency နဲ့ပဲ သိမ်းမည်`;
         $('txPayment').value = editRow.payment_method || (state.settings?.payment_methods?.[0] || 'Cash');
-        renderTxWalletOptions(editRow.wallet_id ? String(editRow.wallet_id) : '');
+        if ($('txWallet')) { $('txWallet').dataset.originalWalletId = editRow.wallet_id ? String(editRow.wallet_id) : ''; delete $('txWallet').dataset.walletContextKey; delete $('txWallet').dataset.walletInitialized; }
+        renderTxWalletOptions(editRow.wallet_id ? String(editRow.wallet_id) : '__optout__');
         $('txNotes').value = editRow.notes || '';
         $('txReceipt').value = '';
         const currentReceiptWrap = $('currentReceiptWrap');
@@ -4091,14 +4161,15 @@ const apiCache = new Map();
         $('txSubmitBtn').textContent = 'Update Transaction';
       } else {
         $('editingTxId').value = '';
+        if ($('txWallet')) { delete $('txWallet').dataset.originalWalletId; delete $('txWallet').dataset.walletContextKey; delete $('txWallet').dataset.walletInitialized; }
         $('txFormTitle').textContent = 'Add New Transaction';
         $('txDate').value = new Date().toISOString().slice(0, 10);
         $('txType').value = 'Expense';
-        renderTxWalletOptions();
         $('txPool').value = '';
         updateCategoryDropdown(true);
         updatePoolBalanceHint();
         if ($('txCurrency')) $('txCurrency').value = baseCur;
+        renderTxWalletOptions('auto');
         $('txAmount').value = '';
         if ($('currencyLabel')) $('currencyLabel').textContent = baseCur;
         if ($('txBasePreviewHint')) $('txBasePreviewHint').textContent = `Entered amount ကို ဒီ currency နဲ့ပဲ သိမ်းမည်`;
@@ -4333,16 +4404,52 @@ const apiCache = new Map();
 
     function getNormalizedPoolsForMonth() { return buildMonthlyViewModel().pools || []; }
 
-    function renderTxWalletOptions(selectedId = '') {
+    function walletAutoMatches() {
+      const normalize = (value) => String(value || '').trim().replace(/\s+/g, ' ').toLowerCase()
+      const normalizePayment = (value) => {
+        const key = normalize(value)
+        const aliases = {
+          bank: 'Bank Transfer',
+          'bank transfer': 'Bank Transfer',
+          transfer: 'Bank Transfer',
+          kbz: 'KBZPay',
+          kbzpay: 'KBZPay',
+          wave: 'WavePay',
+          wavepay: 'WavePay',
+          cash: 'Cash',
+          card: 'Card'
+        }
+        return normalize(aliases[key] || key)
+      }
+      const currency = String($('txCurrency')?.value || state.settings?.currency || 'MMK').toUpperCase()
+      const member = normalize($('txMember')?.value), payment = normalizePayment($('txPayment')?.value)
+      return (state.wallets || []).filter((w) => String(w.currency || '').toUpperCase() === currency && normalize(w.owner_name) === member && normalizePayment(walletPaymentFallback(w)) === payment)
+    }
+    function renderTxWalletOptions(selectedId = null) {
       const select = $('txWallet')
       if (!select) return
       const currency = String($('txCurrency')?.value || state.settings?.currency || 'MMK').toUpperCase()
       const available = (state.wallets || []).filter((w) => String(w.currency || '').toUpperCase() === currency)
-      select.innerHTML = '<option value="">Do not link a wallet</option>' + available.map((w) => `<option value="${Number(w.id)}">${escapeHtml(w.account_name)} · ${escapeHtml(w.currency)} · ${fmtNum(w.actual_balance)}</option>`).join('')
-      select.value = selectedId && available.some((w) => Number(w.id) === Number(selectedId)) ? String(selectedId) : ''
+      const contextKey = `${String($('txMember')?.value || '').trim()}|${String($('txPayment')?.value || '').trim()}|${currency}`
+      const contextChanged = Boolean(select.dataset.walletContextKey && select.dataset.walletContextKey !== contextKey)
+      const editing = Boolean($('editingTxId')?.value)
+      let desired = selectedId === '__optout__' ? '' : selectedId === null ? select.value : selectedId
+      if (!editing && !select.dataset.walletInitialized) desired = 'auto'
+      if (contextChanged && editing && select.dataset.originalWalletId && desired && desired !== 'auto') desired = 'auto'
+      const matches = walletAutoMatches()
+      const autoLabel = matches.length === 1 ? `Auto — ${$('txMember')?.value || 'member'} + ${$('txPayment')?.value || 'payment'} → ${matches[0].account_name}` : `Auto — ${$('txMember')?.value || 'member'} + ${$('txPayment')?.value || 'payment'}`
+      select.innerHTML = `<option value="auto">${escapeHtml(autoLabel)}</option><option value="">Do not link a wallet</option>` + available.map((w) => `<option value="${Number(w.id)}">${escapeHtml(w.account_name)} · ${escapeHtml(w.currency)} · ${fmtNum(w.actual_balance)}</option>`).join('')
+      if (desired === 'auto' || desired === '' || available.some((w) => Number(w.id) === Number(desired))) select.value = desired
+      else select.value = 'auto'
+      const hint = $('txWalletMatchHint')
+      if (hint) hint.textContent = matches.length === 1 ? `Auto match: ${matches[0].account_name} · ${matches[0].currency} · ${walletPaymentFallback(matches[0])}` : matches.length > 1 ? `${matches.length} wallets match this member, payment, and currency. Choose an account or opt out.` : 'No unique wallet match. Choose an account or opt out; auto mode will omit wallet_id.'
+      select.dataset.walletContextKey = contextKey
+      select.dataset.walletInitialized = '1'
     }
 
     $('txCurrency')?.addEventListener('change', () => renderTxWalletOptions())
+    $('txMember')?.addEventListener('change', () => renderTxWalletOptions())
+    $('txPayment')?.addEventListener('change', () => renderTxWalletOptions())
 
     function renderFormOptions() {
       const s = state.settings || {};
@@ -4351,7 +4458,7 @@ const apiCache = new Map();
       $('txMember').innerHTML = members.map((m) => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('');
       const payments = Array.isArray(s.payment_methods) && s.payment_methods.length ? s.payment_methods : ['Cash'];
       $('txPayment').innerHTML = payments.map((p) => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
-      renderTxWalletOptions();
+      renderTxWalletOptions('auto');
       const pools = getNormalizedPoolsForMonth();
       const plainPoolOpts = '<option value="">No Default Pool (General)</option>' + pools.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.pool_name)}</option>`).join('');
       if ($('newCatPool')) $('newCatPool').innerHTML = '<option value="">No Default Pool (Optional)</option>' + pools.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.pool_name)}</option>`).join('');
@@ -7419,7 +7526,7 @@ const apiCache = new Map();
       btn.disabled = true; btn.textContent = `Deleting (${ids.length})...`;
       let okCount = 0, failCount = 0;
       const encWs = encodeURIComponent(state.wsId);
-     
+
         try {
       await cachedApiFetch(`/api/workspaces/${encWs}/transactions/batch-delete`, {
         method: 'POST',
@@ -7430,7 +7537,7 @@ const apiCache = new Map();
     } catch {
       failCount = ids.length;
     }
-     
+
       btn.disabled = false;
       updateBulkDeleteUi();
       toast(failCount > 0 ? `Deleted ${okCount}, failed ${failCount}` : `Deleted ${okCount} selected transaction(s)`, failCount > 0 ? 'error' : 'success');
@@ -7673,7 +7780,7 @@ const apiCache = new Map();
                   <td><button type="button" class="small danger" onclick="deleteTx(${rowId})">Delete</button></td>
                   <td class="text-end text-nowrap">${safeDateTime}</td>
                 </tr>
-         
+
               `;
             }
             return `
@@ -8006,6 +8113,8 @@ const apiCache = new Map();
             category: (cols[idxCat] || '').trim() || 'General',
             amount_mmk: amountMmk,
             payment_method: (cols[idxPay] || '').trim() || 'Cash',
+            // Historical imports were unlinked before wallet auto-matching.
+            wallet_id: null,
             notes: (cols[idxNote] || '').trim()
           });
         }
@@ -8227,11 +8336,12 @@ const apiCache = new Map();
           amount_mmk: amount,
           currency,
           payment_method: $('txPayment').value,
-          wallet_id: walletValue ? Number(walletValue) : null,
           notes: $('txNotes').value.trim(),
           pool_id: poolVal ? Number(poolVal) : null,
           retro_settlement_month: settlementMonth
         };
+        if (walletValue === '') payload.wallet_id = null;
+        else if (walletValue !== 'auto') payload.wallet_id = Number(walletValue);
         if (payload.entry_type === 'Saving' && payload.category === 'Saving Withdrawal') {
           const targetCurrency = String(currency || state.settings?.currency || 'MMK').toUpperCase();
           let manualSavingBalance = Math.max(0, Number(state.summary?.manual_saving_balance || 0));
@@ -8249,7 +8359,7 @@ const apiCache = new Map();
           const removeReceipt = Boolean($('removeCurrentReceipt')?.checked);
           if (file || removeReceipt) {
             const fd = new FormData();
-            Object.entries(payload).forEach(([k, v]) => { if (v !== null && v !== undefined) fd.append(k, String(v)); });
+            Object.entries(payload).forEach(([k, v]) => { if (v !== undefined && (v !== null || k === 'wallet_id')) fd.append(k, v === null ? '' : String(v)); });
             if (file) fd.append('receipt', file);
             if (removeReceipt) fd.append('remove_receipt', 'true');
             await apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/transactions/${editId}`, { method: 'PATCH', body: fd });
@@ -8261,7 +8371,7 @@ const apiCache = new Map();
           const file = $('txReceipt').files[0];
           if (file) {
             const fd = new FormData();
-            Object.entries(payload).forEach(([k, v]) => { if (v !== null && v !== undefined) fd.append(k, String(v)); });
+            Object.entries(payload).forEach(([k, v]) => { if (v !== undefined && (v !== null || k === 'wallet_id')) fd.append(k, v === null ? '' : String(v)); });
             fd.append('receipt', file);
             await apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/transactions`, { method: 'POST', body: fd });
           } else {
@@ -8605,7 +8715,7 @@ const apiCache = new Map();
       });
     });
 
-  
+
     /* ================= UNIVERSAL INLINE CARD CATEGORY-MAPPED ACCORDION ================= */
     (function initUniversalCardInlinePanels() {
       const expandedMap = new Map();       // gridKey -> activeCardKey
@@ -8745,11 +8855,12 @@ const apiCache = new Map();
               <td>${escapeHtml(r.notes || '-')}</td>
             </tr>
           `).join('');
+          const disclosureId = `cat-detail-${encodeURIComponent(g.key).replace(/%/g, '_')}`;
 
           return `
-            <tr class="cat-map-row ${isOpen ? 'is-cat-open' : ''}" data-cat-toggle="${escapeHtml(g.key)}" title="Click to expand/collapse ${escapeHtml(g.category)} transactions">
+            <tr class="cat-map-row ${isOpen ? 'is-cat-open' : ''}" data-cat-toggle="${escapeHtml(g.key)}" id="cat-toggle-${disclosureId}" role="button" tabindex="0" aria-expanded="${isOpen ? 'true' : 'false'}"${isOpen ? ` aria-controls="${disclosureId}"` : ''} title="Click to expand/collapse ${escapeHtml(g.category)} transactions">
               <td>
-                <span class="cat-caret">${isOpen ? '▾' : '▸'}</span>
+                <span class="cat-caret">›</span>
                 <strong>${escapeHtml(g.category)}</strong>
               </td>
               <td><span class="pill ${escapeHtml(g.entry_type)}">${escapeHtml(g.entry_type)}</span></td>
@@ -8759,7 +8870,7 @@ const apiCache = new Map();
               <td><span class="muted">${g.sharePct}%</span></td>
             </tr>
             ${isOpen ? `
-              <tr class="cat-nested-row">
+              <tr class="cat-nested-row" id="${disclosureId}" role="region" aria-labelledby="cat-toggle-${disclosureId}">
                 <td colspan="6">
                   <div class="cat-nested-box">
                     <table class="cat-nested-table">
@@ -8824,6 +8935,7 @@ const apiCache = new Map();
             return sameId || sameName;
           });
           const { groups } = groupTransactionsByCategory(poolTx);
+          const disclosureId = `pool-detail-${pid}`;
 
           const catMiniRows = groups.length
             ? groups.map((g) => `
@@ -8838,9 +8950,9 @@ const apiCache = new Map();
             : '<tr><td colspan="5" class="muted">ဤ Pool အောက်တွင် စာရင်းမရှိသေးပါ။</td></tr>';
 
           return `
-            <tr class="cat-map-row ${isOpen ? 'is-cat-open' : ''}" data-cat-toggle="${escapeHtml(pKey)}" title="Click to inspect category breakdown in ${escapeHtml(p.pool_name)}">
+            <tr class="cat-map-row ${isOpen ? 'is-cat-open' : ''}" data-cat-toggle="${escapeHtml(pKey)}" id="pool-toggle-${disclosureId}" role="button" tabindex="0" aria-expanded="${isOpen ? 'true' : 'false'}"${isOpen ? ` aria-controls="${disclosureId}"` : ''} title="Click to inspect category breakdown in ${escapeHtml(p.pool_name)}">
               <td>
-                <span class="cat-caret">${isOpen ? '▾' : '▸'}</span>
+                <span class="cat-caret">›</span>
                 <span class="pool-dot" style="background:${escapeHtml(p.color_tag || '#22d3ee')};display:inline-block;margin-right:6px;"></span>
                 <strong>${escapeHtml(p.pool_name)}</strong>
               </td>
@@ -8851,7 +8963,7 @@ const apiCache = new Map();
               <td><span class="pill ${rem < 0 ? 'Expense' : 'Income'}">${rem < 0 ? 'Over Budget' : 'Active'}</span></td>
             </tr>
             ${isOpen ? `
-              <tr class="cat-nested-row">
+              <tr class="cat-nested-row" id="${disclosureId}" role="region" aria-labelledby="pool-toggle-${disclosureId}">
                 <td colspan="6">
                   <div class="cat-nested-box">
                     <table class="cat-nested-table">
@@ -9005,9 +9117,9 @@ const apiCache = new Map();
       }
 
       function revealExpandedData(gridEl, categoryKey) {
-        // The panel redraw replaces its rows. Wait for layout, then bring the
-        // newly revealed detail row into view (never scroll back to the KPI card).
-        requestAnimationFrame(() => requestAnimationFrame(() => {
+        // Wait for layout, then bring the newly revealed detail row into view
+        // (never scroll back to the KPI card).
+        const reveal = () => {
           const toggleRow = [...gridEl.querySelectorAll('.inline-card-panel [data-cat-toggle]')]
             .find((el) => el.dataset.catToggle === categoryKey);
           const detailRow = toggleRow?.nextElementSibling;
@@ -9017,31 +9129,110 @@ const apiCache = new Map();
           if (rect.top >= margin && rect.bottom <= window.innerHeight - margin) return;
           const currentY = window.scrollY || document.documentElement.scrollTop || 0;
           const targetY = Math.max(0, currentY + rect.top - 88);
-          window.scrollTo({ top: targetY, left: 0, behavior: 'smooth' });
+          const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          window.scrollTo({ top: targetY, left: 0, behavior: reduced ? 'auto' : 'smooth' });
+        };
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) reveal();
+        else requestAnimationFrame(() => requestAnimationFrame(reveal));
+      }
+
+      function cancelInlinePanelAnimation(panel) {
+        const animation = panel?._inlinePanelAnimation;
+        if (!animation) return;
+        animation.rafIds.forEach((id) => cancelAnimationFrame(id));
+        clearTimeout(animation.timer);
+        panel.removeEventListener('transitionend', animation.onEnd);
+        panel.style.transition = '';
+        panel._inlinePanelAnimation = null;
+      }
+
+      function animateInlinePanelHeight(panel, fromHeight, toHeight, open, removeAfter) {
+        if (!panel) return;
+        cancelInlinePanelAnimation(panel);
+        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const from = Math.max(0, Number(fromHeight) || 0);
+        const to = Math.max(0, Number(toHeight) || 0);
+        panel.classList.toggle('is-disclosure-open', open);
+        panel.classList.toggle('is-disclosure-closing', !open);
+        if (reduced) {
+          panel.style.height = open ? 'auto' : '0px';
+          if (removeAfter && !open) panel.remove();
+          return;
+        }
+
+        panel.style.transition = 'none';
+        panel.style.height = `${from}px`;
+        void panel.offsetHeight;
+        panel.style.transition = '';
+        const animation = { rafIds: [], timer: null, onEnd: null };
+        const finish = () => {
+          if (panel._inlinePanelAnimation !== animation) return;
+          cancelInlinePanelAnimation(panel);
+          panel.style.height = open ? 'auto' : '0px';
+          if (removeAfter && !open) panel.remove();
+        };
+        animation.onEnd = (event) => {
+          if (event.target === panel && event.propertyName === 'height') finish();
+        };
+        panel._inlinePanelAnimation = animation;
+        panel.addEventListener('transitionend', animation.onEnd);
+        animation.timer = setTimeout(finish, 220);
+        animation.rafIds.push(requestAnimationFrame(() => {
+          if (panel._inlinePanelAnimation === animation) panel.style.height = `${to}px`;
         }));
+      }
+
+      function animateInlinePanelRemoval(panel) {
+        if (!panel) return;
+        const currentHeight = panel.getBoundingClientRect().height || panel.scrollHeight || 0;
+        animateInlinePanelHeight(panel, currentHeight, 0, false, true);
       }
 
       function renderInlinePanelForGrid(gridEl, gridKey) {
         if (!gridEl) return;
-        gridEl.querySelectorAll('.inline-card-panel').forEach((el) => el.remove());
         const activeKey = expandedMap.get(gridKey) || null;
+        const panelId = `inline-card-panel-${String(gridKey).replace(/[^a-zA-Z0-9_-]/g, '-')}`;
+        const panels = [...gridEl.querySelectorAll('.inline-card-panel')];
+        const panel = panels.shift() || null;
+        panels.forEach((stalePanel) => { cancelInlinePanelAnimation(stalePanel); stalePanel.remove(); });
 
         gridEl.querySelectorAll('[data-inline-card]').forEach((card) => {
           const isOpen = card.dataset.inlineCard === activeKey;
           card.classList.toggle('is-expanded', isOpen);
           card.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+          if (isOpen) card.setAttribute('aria-controls', panelId);
+          else card.removeAttribute('aria-controls');
         });
 
-        if (!activeKey) return;
+        if (!activeKey) {
+          if (panel) animateInlinePanelRemoval(panel);
+          return;
+        }
         const info = resolveCardPanelData(activeKey);
-        if (!info) return;
+        if (!info) {
+          if (panel) animateInlinePanelRemoval(panel);
+          return;
+        }
 
         const stateKey = `${gridKey}::${activeKey}`;
         if (!expandedCatState.has(stateKey)) expandedCatState.set(stateKey, new Set());
         const openCatsSet = expandedCatState.get(stateKey);
+        const focusedCatKey = panel?.contains(document.activeElement)
+          ? document.activeElement.closest('[data-cat-toggle]')?.dataset.catToggle || null
+          : null;
+        const oldHeight = panel ? panel.getBoundingClientRect().height : 0;
+        const activeCardEl = gridEl.querySelector('[data-inline-card].is-expanded');
+        const wasOpen = Boolean(panel?.classList.contains('is-disclosure-open'));
+        const currentActiveKey = panel?.dataset.inlineActiveKey || null;
 
-        const panel = document.createElement('div');
-        panel.className = 'inline-card-panel';
+        const panelEl = panel || document.createElement('div');
+        if (!panel) {
+          panelEl.className = 'inline-card-panel disclosure-panel';
+          panelEl.id = panelId;
+          panelEl.setAttribute('role', 'region');
+          panelEl.dataset.inlineGridKey = gridKey;
+        }
+        panelEl.dataset.inlineActiveKey = activeKey;
 
         const tableHtml = info.mode === 'pools'
           ? buildPoolSummaryTableHtml(info.pools, info.cur, info.rows, openCatsSet)
@@ -9053,7 +9244,7 @@ const apiCache = new Map();
                 ? buildReserveHistoryTableHtml(info.rows, info.cur)
                 : buildCategoryMappedTableHtml(info.rows, info.cur, openCatsSet);
 
-        panel.innerHTML = `
+        panelEl.innerHTML = `
           <div class="inline-card-panel-head">
             <div>
               <strong style="font-size:14px;">${escapeHtml(info.title)}</strong>
@@ -9069,7 +9260,7 @@ const apiCache = new Map();
         `;
 
         // Toggle individual category / pool row inside table
-        panel.querySelectorAll('[data-cat-toggle]').forEach((rowEl) => {
+        panelEl.querySelectorAll('[data-cat-toggle]').forEach((rowEl) => {
           rowEl.addEventListener('click', (e) => {
             e.stopPropagation();
             const cKey = rowEl.dataset.catToggle;
@@ -9079,17 +9270,22 @@ const apiCache = new Map();
             renderInlinePanelForGrid(gridEl, gridKey);
             if (shouldOpen) revealExpandedData(gridEl, cKey);
           });
+          rowEl.addEventListener('keydown', (e) => {
+            if (e.key !== 'Enter' && e.key !== ' ') return;
+            e.preventDefault();
+            rowEl.click();
+          });
         });
 
         // Keep this control compatible with one-open-row-at-a-time behavior.
-        panel.querySelector('[data-inline-expand-all]')?.addEventListener('click', (e) => {
+        panelEl.querySelector('[data-inline-expand-all]')?.addEventListener('click', (e) => {
           e.stopPropagation();
           if (openCatsSet.size > 0) {
             openCatsSet.clear();
             renderInlinePanelForGrid(gridEl, gridKey);
             return;
           }
-          const firstRow = panel.querySelector('[data-cat-toggle]');
+          const firstRow = panelEl.querySelector('[data-cat-toggle]');
           if (!firstRow) return;
           const cKey = firstRow.dataset.catToggle;
           openCatsSet.clear();
@@ -9098,14 +9294,14 @@ const apiCache = new Map();
           revealExpandedData(gridEl, cKey);
         });
 
-        panel.querySelector('[data-inline-close]')?.addEventListener('click', (e) => {
+        panelEl.querySelector('[data-inline-close]')?.addEventListener('click', (e) => {
           e.stopPropagation();
           expandedMap.delete(gridKey);
           clearDashboardDrillSelection();
           renderInlinePanelForGrid(gridEl, gridKey);
         });
 
-        panel.querySelector('[data-inline-open-tx]')?.addEventListener('click', async (e) => {
+        panelEl.querySelector('[data-inline-open-tx]')?.addEventListener('click', async (e) => {
           e.stopPropagation();
           await activateTab('transactions', true);
           if ($('txTypeFilter')) $('txTypeFilter').value = info.txType || '';
@@ -9116,8 +9312,24 @@ const apiCache = new Map();
           renderTransactions();
         });
 
-        const activeCardEl = gridEl.querySelector('[data-inline-card].is-expanded');
-        if (!insertPanelAfterCardRow(panel, activeCardEl, gridEl)) gridEl.appendChild(panel);
+        if (activeCardEl) {
+          const cardId = activeCardEl.id || `inline-card-${String(gridKey).replace(/[^a-zA-Z0-9_-]/g, '-')}-${String(activeKey).replace(/[^a-zA-Z0-9_-]/g, '-')}`;
+          activeCardEl.id = cardId;
+          activeCardEl.setAttribute('aria-controls', panelId);
+          panelEl.setAttribute('aria-labelledby', cardId);
+        }
+        if (!panel) {
+          if (!insertPanelAfterCardRow(panelEl, activeCardEl, gridEl)) gridEl.appendChild(panelEl);
+        } else {
+          insertPanelAfterCardRow(panelEl, activeCardEl, gridEl);
+        }
+        const newHeight = panelEl.scrollHeight;
+        animateInlinePanelHeight(panelEl, wasOpen || currentActiveKey === activeKey ? oldHeight : 0, newHeight, true, false);
+        if (focusedCatKey) {
+          const focusedRow = [...panelEl.querySelectorAll('[data-cat-toggle]')]
+            .find((rowEl) => rowEl.dataset.catToggle === focusedCatKey);
+          focusedRow?.focus({ preventScroll: true });
+        }
       }
 
       function bindInlineGrid(gridEl, gridKey, cardBindings) {
