@@ -3744,10 +3744,16 @@ const apiCache = new Map();
     }
 
     function getYearMonths(anchorMonth) {
-      const yr = String(anchorMonth || new Date().toISOString().slice(0, 7)).slice(0, 4);
+      const nowYm = new Date().toISOString().slice(0, 7);
+      const refYm = String(anchorMonth || nowYm);
+      const yr = refYm.slice(0, 4);
+      const nowYr = nowYm.slice(0, 4);
       const months = [];
       for (let m = 1; m <= 12; m++) months.push(`${yr}-${String(m).padStart(2, '0')}`);
-      return { year: yr, months };
+      // Future months excluded: cap cumulative/YTD months at current real month (or selected month if earlier)
+      const cutoffYm = yr < nowYr ? `${yr}-12` : (yr > nowYr ? `${yr}-00` : (refYm < nowYm ? refYm : nowYm));
+      const elapsedMonths = months.filter((ym) => ym <= cutoffYm);
+      return { year: yr, months, elapsedMonths, cutoffYm };
     }
 
     function parseCsvText(csvText) {
@@ -5425,7 +5431,7 @@ const apiCache = new Map();
       if (mode === 'monthly') return buildMonthlyViewModel();
 
       if (mode === 'yearly') {
-        const { year, months } = getYearMonths(state.month);
+        const { year, months, elapsedMonths } = getYearMonths(state.month);
         const yTx = state.yearlyTransactions || [];
         let totalIncome = 0, totalExpense = 0, totalSaving = 0, totalCarryForward = 0;
         const catMap = new Map();
@@ -5454,9 +5460,13 @@ const apiCache = new Map();
           });
         });
 
+        // Only accumulate Pool budgets & spend up to elapsed months (no future months x12 multiplication)
+        const poolMonthsToSum = elapsedMonths.length ? elapsedMonths : [];
         months.forEach((ym) => {
+          const isElapsed = poolMonthsToSum.includes(ym);
           const mPools = state.yearlyPoolsByMonth[ym] || state.pools || [];
           const mTx = yTx.filter((t) => getMonthFromDate(t.tx_date) === ym);
+          if (!isElapsed && mTx.length === 0) return;
           const mAgg = aggregateMonthlyTransactions(mTx, mPools, ym);
 
           mAgg.pools.forEach((mp) => {
@@ -5465,17 +5475,19 @@ const apiCache = new Map();
               poolAccMap.set(pid, { ...mp, base_allocated_amount: 0, allocated_amount: 0, available_budget: 0, spent_amount: 0, topup_amount: 0, rollover_in: 0, borrowed_in: 0, lent_out: 0, transfer_in: 0, transfer_out: 0, ledger_delta: 0 });
             }
             const acc = poolAccMap.get(pid);
-            acc.base_allocated_amount += Number(mp.base_allocated_amount || 0);
-            acc.allocated_amount += Number(mp.available_budget || 0);
-            acc.available_budget += Number(mp.available_budget || 0);
+            if (isElapsed) {
+              acc.base_allocated_amount += Number(mp.base_allocated_amount || 0);
+              acc.allocated_amount += Number(mp.available_budget || 0);
+              acc.available_budget += Number(mp.available_budget || 0);
+              acc.topup_amount += Number(mp.topup_amount || 0);
+              acc.rollover_in += Number(mp.rollover_in || 0);
+              acc.borrowed_in += Number(mp.borrowed_in || 0);
+              acc.lent_out += Number(mp.lent_out || 0);
+              acc.transfer_in += Number(mp.transfer_in || 0);
+              acc.transfer_out += Number(mp.transfer_out || 0);
+              acc.ledger_delta += Number(mp.ledger_delta || 0);
+            }
             acc.spent_amount += Number(mp.spent_amount || 0);
-            acc.topup_amount += Number(mp.topup_amount || 0);
-            acc.rollover_in += Number(mp.rollover_in || 0);
-            acc.borrowed_in += Number(mp.borrowed_in || 0);
-            acc.lent_out += Number(mp.lent_out || 0);
-            acc.transfer_in += Number(mp.transfer_in || 0);
-            acc.transfer_out += Number(mp.transfer_out || 0);
-            acc.ledger_delta += Number(mp.ledger_delta || 0);
           });
         });
 
@@ -5490,11 +5502,15 @@ const apiCache = new Map();
         const totalRemaining = yearlyPools.reduce((acc, p) => acc + Number(p.remaining_balance || 0), 0);
         const netBalance = totalIncome - totalExpense - totalSaving + totalCarryForward;
         const cats = [...catMap.values()].sort((a, b) => Number(b.total_mmk || 0) - Number(a.total_mmk || 0));
+        const ytdRangeLabel = poolMonthsToSum.length
+          ? `${year} YTD (${poolMonthsToSum[0]} ~ ${poolMonthsToSum[poolMonthsToSum.length - 1]})`
+          : `${year} (Yearly)`;
 
         return {
           isYearly: true,
           periodMode: 'yearly',
-          periodLabel: `${year} (Yearly)`,
+          periodLabel: ytdRangeLabel,
+          elapsedMonthCount: poolMonthsToSum.length,
           totalIncome, totalExpense, totalSaving, totalCarryForward, netBalance, totalAllocated, totalRemaining,
           unalloc: netBalance - totalAllocated,
           pools: yearlyPools, cats, txList: yTx
@@ -6211,7 +6227,7 @@ const apiCache = new Map();
             labels: indexedPools.map((p) => p.shortName),
             datasets: [
               {
-                label: mode === 'yearly' ? `Yearly Budget (${cur})` : `Monthly Pool Budget (${cur})`,
+                label: mode === 'yearly' ? `YTD Pool Budget (${cur})` : `Monthly Pool Budget (${cur})`,
                 data: indexedPools.map((p) => p.budgetVal),
                 backgroundColor: budgetGrad,
                 borderColor: 'rgba(103, 232, 249, 0.78)',
@@ -6270,7 +6286,7 @@ const apiCache = new Map();
           labels: indexedPools.map((p) => p.shortName),
           datasets: [
             {
-              label: mode === 'yearly' ? `Yearly Budget (${cur})` : `Budget (${cur})`,
+              label: mode === 'yearly' ? `YTD Budget (${cur})` : `Budget (${cur})`,
               data: indexedPools.map((p) => p.budgetVal),
               backgroundColor: 'rgba(34, 211, 238, 0.72)',
               borderColor: 'rgba(103, 232, 249, 0.95)',
@@ -6707,10 +6723,10 @@ const apiCache = new Map();
 
       if ($('dashReportHeading')) $('dashReportHeading').textContent = `Central KPI Grid · ${periodLabel}`;
       if ($('kpiIncomeLabel')) $('kpiIncomeLabel').textContent = `Total Income (${cur}) ${modeSuffix}`;
-      if ($('kpiPoolAllocLabel')) $('kpiPoolAllocLabel').textContent = `Total Pool Budget (${cur}) ${modeSuffix}`;
+      if ($('kpiPoolAllocLabel')) $('kpiPoolAllocLabel').textContent = isYearly ? `YTD Pool Allocated (${cur})` : `Total Pool Budget (${cur}) ${modeSuffix}`;
       if ($('kpiExpenseLabel')) $('kpiExpenseLabel').textContent = `Total Expense (${cur}) ${modeSuffix}`;
       if ($('kpiSavingLabel')) $('kpiSavingLabel').textContent = `Net Saving (${cur}) ${modeSuffix}`;
-      if ($('kpiPoolRemLabel')) $('kpiPoolRemLabel').textContent = `Remaining Balance (${cur}) ${modeSuffix}`;
+      if ($('kpiPoolRemLabel')) $('kpiPoolRemLabel').textContent = isYearly ? `YTD Remaining Pool Balance (${cur})` : `Remaining Balance (${cur}) ${modeSuffix}`;
       if ($('cashflowPeriodTag')) $('cashflowPeriodTag').textContent = periodLabel;
       if ($('catSummaryTitle')) $('catSummaryTitle').textContent = `Category Breakdown (${periodLabel})`;
       if ($('memberReportTitle')) $('memberReportTitle').textContent = `Member Activity Report (${periodLabel})`;
