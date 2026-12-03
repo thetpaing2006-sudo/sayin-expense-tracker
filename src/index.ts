@@ -5,6 +5,7 @@ type Bindings = {
   family_expense_portal_db: D1Database
   family_expense_receipts: R2Bucket
   APPS_SCRIPT_MAIL_URL?: string
+  APPS_SCRIPT_MAIL_SECRET?: string
   RESEND_API_KEY?: string
   RESEND_FROM_EMAIL?: string
 }
@@ -492,6 +493,30 @@ async function getMonthCloseSnapshot(db: D1Database, wsId: string, month: string
   }
 }
 
+
+let walletSchemaReady = false
+let walletSchemaPromise: Promise<void> | null = null
+async function ensureWalletSchema(db: D1Database) {
+  if (walletSchemaReady) return
+  if (walletSchemaPromise) return walletSchemaPromise
+  walletSchemaPromise = (async () => {
+    await db.prepare(`CREATE TABLE IF NOT EXISTS wallet_accounts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id TEXT NOT NULL,
+      account_name TEXT NOT NULL, account_type TEXT NOT NULL DEFAULT 'Cash', owner_name TEXT NOT NULL DEFAULT '',
+      currency TEXT NOT NULL DEFAULT 'MMK', actual_balance REAL NOT NULL DEFAULT 0,
+      is_active INTEGER NOT NULL DEFAULT 1, created_by INTEGER, created_at TEXT DEFAULT (datetime('now')),
+      updated_at TEXT DEFAULT (datetime('now')), UNIQUE(workspace_id, account_name)
+    )`).run()
+    await db.prepare(`CREATE TABLE IF NOT EXISTS wallet_reconciliations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id TEXT NOT NULL, wallet_id INTEGER NOT NULL,
+      previous_balance REAL NOT NULL, counted_balance REAL NOT NULL, variance REAL NOT NULL,
+      notes TEXT, reconciled_by INTEGER, reconciled_at TEXT DEFAULT (datetime('now'))
+    )`).run()
+    walletSchemaReady = true
+  })()
+  try { await walletSchemaPromise } catch (err) { walletSchemaPromise = null; throw err }
+}
+
 async function isPortalAdmin(db: D1Database, email: string): Promise<boolean> {
   const clean = normalizeEmail(email)
   if (!clean) return false
@@ -721,18 +746,50 @@ app.post('/api/auth/login', async (c) => {
   })
 })
 
+
+async function ensurePasswordResetLimits(db: D1Database) {
+  await db.prepare(`CREATE TABLE IF NOT EXISTS password_reset_limits (
+    email TEXT NOT NULL, ip TEXT NOT NULL, kind TEXT NOT NULL,
+    attempt_count INTEGER NOT NULL DEFAULT 0, window_started_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY(email, ip, kind)
+  )`).run()
+}
+
+async function checkPasswordResetLimit(db: D1Database, email: string, ip: string, kind: string, maxAttempts: number) {
+  await ensurePasswordResetLimits(db)
+  const row = await db.prepare(`SELECT attempt_count, window_started_at FROM password_reset_limits WHERE email = ? AND ip = ? AND kind = ?`)
+    .bind(email, ip, kind).first<{ attempt_count: number; window_started_at: string }>()
+  if (row && Number(row.attempt_count) >= maxAttempts) {
+    const age = await db.prepare(`SELECT (julianday('now') - julianday(?)) * 1440 AS minutes`).bind(row.window_started_at).first<{ minutes: number }>()
+    if (Number(age?.minutes || 0) < 15) return false
+  }
+  await db.prepare(`INSERT INTO password_reset_limits (email, ip, kind, attempt_count, window_started_at) VALUES (?, ?, ?, 1, datetime('now'))
+    ON CONFLICT(email, ip, kind) DO UPDATE SET
+      attempt_count = CASE WHEN (julianday('now') - julianday(password_reset_limits.window_started_at)) * 1440 >= 15 THEN 1 ELSE password_reset_limits.attempt_count + 1 END,
+      window_started_at = CASE WHEN (julianday('now') - julianday(password_reset_limits.window_started_at)) * 1440 >= 15 THEN datetime('now') ELSE password_reset_limits.window_started_at END`)
+    .bind(email, ip, kind).run()
+  return true
+}
+
 app.post('/api/auth/forgot-password', async (c) => {
   const body = await c.req.json().catch(() => ({}))
   const email = normalizeEmail(body.email)
   if (!email) return c.json({ error: 'Email is required' }, 400)
+  const db = c.env.family_expense_portal_db
+  const ip = c.req.header('CF-Connecting-IP') || 'unknown'
+  if (!(await checkPasswordResetLimit(db, ip, ip, 'request-ip', 20)) || !(await checkPasswordResetLimit(db, email, ip, 'request', 3))) return c.json({ error: 'Too many reset requests. Try again later.' }, 429)
+  if (!c.env.RESEND_API_KEY && (!c.env.APPS_SCRIPT_MAIL_URL || !c.env.APPS_SCRIPT_MAIL_SECRET)) return c.json({ error: 'Password reset email service is temporarily unavailable.' }, 503)
 
   const userRow = await c.env.family_expense_portal_db
     .prepare('SELECT id FROM users WHERE email = ?')
     .bind(email)
     .first()
-  if (!userRow) return c.json({ error: 'Account not found with that email' }, 404)
+  // Keep the response indistinguishable for known and unknown addresses.
+  if (!userRow) return c.json({ success: true, message: 'If an account exists for that address, reset instructions will be sent.' })
 
-  const resetCode = String(Math.floor(100000 + Math.random() * 900000))
+  const random = new Uint32Array(1)
+  crypto.getRandomValues(random)
+  const resetCode = String(100000 + (random[0] % 900000))
   await c.env.family_expense_portal_db
     .prepare(
       `INSERT INTO password_resets (email, code, expires_at, used)
@@ -741,12 +798,12 @@ app.post('/api/auth/forgot-password', async (c) => {
     .bind(email, resetCode)
     .run()
 
-  if (c.env.APPS_SCRIPT_MAIL_URL) {
+  if (c.env.APPS_SCRIPT_MAIL_URL && c.env.APPS_SCRIPT_MAIL_SECRET) {
     const relayRes = await fetch(c.env.APPS_SCRIPT_MAIL_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        secret: 'SAYIN_MAIL_RELAY_2026_SECRET',
+        secret: c.env.APPS_SCRIPT_MAIL_SECRET || '',
         to: email,
         code: resetCode,
         subject: 'Sayin Password Reset Code',
@@ -782,11 +839,8 @@ app.post('/api/auth/forgot-password', async (c) => {
     return c.json({ success: true, message: 'Reset code sent to your email (valid 15 minutes)' })
   }
 
-  return c.json({
-    success: true,
-    message: 'Reset code generated (valid 15 minutes)',
-    reset_code: resetCode,
-  })
+  // Fail closed: never disclose a reset code in an unauthenticated API response.
+  return c.json({ error: 'Password reset email delivery is not configured.' }, 503)
 })
 
 app.post('/api/auth/reset-password', async (c) => {
@@ -799,6 +853,9 @@ app.post('/api/auth/reset-password', async (c) => {
     return c.json({ error: 'Email, reset code, and new password (min 6 chars) are required' }, 400)
   }
 
+  const db = c.env.family_expense_portal_db
+  const ip = c.req.header('CF-Connecting-IP') || 'unknown'
+  if (!(await checkPasswordResetLimit(db, ip, ip, 'verify-ip', 30)) || !(await checkPasswordResetLimit(db, email, ip, 'verify', 5))) return c.json({ error: 'Too many invalid reset attempts. Try again later.' }, 429)
   const resetRow = await c.env.family_expense_portal_db
     .prepare(
       `SELECT id FROM password_resets
@@ -811,6 +868,7 @@ app.post('/api/auth/reset-password', async (c) => {
   if (!resetRow) {
     return c.json({ error: 'Invalid or expired reset code' }, 400)
   }
+  await db.prepare(`DELETE FROM password_reset_limits WHERE email = ? AND ip = ? AND kind = 'verify'`).bind(email, ip).run()
 
   const userRow = await c.env.family_expense_portal_db
     .prepare('SELECT id FROM users WHERE email = ?')
@@ -882,10 +940,28 @@ app.post('/api/workspaces', async (c) => {
   const user = c.get('user')
   const body = await c.req.json().catch(() => ({}))
   const rawId = String(body.workspace_id || '').trim().replace(/[^a-zA-Z0-9_-]/g, '_')
-  const wsId = rawId || `space_${user.id}_${Date.now().toString(36)}`
+  const wsId = rawId || `space_${user.id}_${Date.now().toString(36)}_${crypto.randomUUID().slice(0, 8)}`
   const wsName = String(body.workspace_name || wsId).trim() || wsId
-
-  await seedWorkspaceForUser(c.env.family_expense_portal_db, user.id, wsId, wsName, [user.display_name])
+  if (wsId.length > 80 || wsName.length > 120) return c.json({ error: 'Workspace ID or name is too long' }, 400)
+  const db = c.env.family_expense_portal_db
+  const existing = await db.prepare(`SELECT workspace_id FROM workspace_settings WHERE workspace_id = ? UNION SELECT workspace_id FROM workspace_members WHERE workspace_id = ? UNION SELECT workspace_id FROM transactions WHERE workspace_id = ? LIMIT 1`).bind(wsId, wsId, wsId).first()
+  if (existing) return c.json({ error: 'That workspace ID is already in use. Choose another ID.', code: 'WORKSPACE_ID_EXISTS' }, 409)
+  // Insert the unique workspace row first; unlike INSERT OR IGNORE this cannot silently
+  // add a caller as owner of an existing workspace during concurrent requests.
+  try {
+    await db.prepare(`INSERT INTO workspace_settings (workspace_id, user_id, workspace_name, currency, members_json, payment_methods_json)
+      VALUES (?, ?, ?, 'MMK', ?, ?)`)
+      .bind(wsId, user.id, wsName, JSON.stringify([user.display_name]), JSON.stringify(DEFAULT_PAYMENT_METHODS)).run()
+  } catch (err: any) {
+    if (String(err?.message || '').includes('UNIQUE')) return c.json({ error: 'That workspace ID is already in use. Choose another ID.', code: 'WORKSPACE_ID_EXISTS' }, 409)
+    throw err
+  }
+  await db.prepare("INSERT INTO workspace_members (workspace_id, user_id, role) VALUES (?, ?, 'owner')").bind(wsId, user.id).run()
+  for (const cat of DEFAULT_CATEGORIES) {
+    await db.prepare(`INSERT OR IGNORE INTO categories (workspace_id, user_id, name, entry_type, is_active) VALUES (?, ?, ?, ?, 1)`)
+      .bind(wsId, user.id, cat.name, cat.entry_type).run()
+  }
+  await seedDefaultPoolsForWorkspace(db, wsId, user.id)
   return c.json({ success: true, workspace_id: wsId, workspace_name: wsName }, 201)
 })
 
@@ -991,12 +1067,12 @@ app.post('/api/workspaces/:wsId/invites', async (c) => {
     </div>
   `
 
-  if (c.env.APPS_SCRIPT_MAIL_URL) {
+  if (c.env.APPS_SCRIPT_MAIL_URL && c.env.APPS_SCRIPT_MAIL_SECRET) {
     const relayRes = await fetch(c.env.APPS_SCRIPT_MAIL_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        secret: 'SAYIN_MAIL_RELAY_2026_SECRET',
+        secret: c.env.APPS_SCRIPT_MAIL_SECRET || '',
         to: email,
         subject,
         html: htmlBody,
@@ -1586,6 +1662,74 @@ app.delete('/api/workspaces/:wsId/pools/:poolId', async (c) => {
     .run()
 
   return c.json({ success: true, deleted_id: poolId })
+})
+
+
+// Wallets track real-world account balances separately from income, budgets, and pools.
+app.get('/api/workspaces/:wsId/wallets', async (c) => {
+  const user = c.get('user'), wsId = c.req.param('wsId')
+  if (!(await hasWorkspaceAccess(c.env.family_expense_portal_db, wsId, user))) return c.json({ error: 'Forbidden' }, 403)
+  const db = c.env.family_expense_portal_db
+  await ensureWalletSchema(db)
+  const { results } = await db.prepare(`SELECT a.*,
+    (SELECT counted_balance FROM wallet_reconciliations r WHERE r.wallet_id = a.id ORDER BY r.id DESC LIMIT 1) AS last_counted_balance,
+    (SELECT reconciled_at FROM wallet_reconciliations r WHERE r.wallet_id = a.id ORDER BY r.id DESC LIMIT 1) AS last_reconciled_at
+    FROM wallet_accounts a WHERE a.workspace_id = ? AND a.is_active = 1 ORDER BY a.account_name COLLATE NOCASE`).bind(wsId).all()
+  return c.json({ data: results || [] })
+})
+
+app.post('/api/workspaces/:wsId/wallets', async (c) => {
+  const user = c.get('user'), wsId = c.req.param('wsId')
+  if (!(await hasWorkspaceAccess(c.env.family_expense_portal_db, wsId, user))) return c.json({ error: 'Forbidden' }, 403)
+  const body = await c.req.json().catch(() => ({}))
+  const accountName = String(body.account_name || '').trim()
+  const accountType = String(body.account_type || 'Cash').trim()
+  const ownerName = String(body.owner_name || '').trim()
+  const currency = String(body.currency || 'MMK').trim().toUpperCase()
+  const balance = Number(body.actual_balance ?? 0)
+  if (!accountName || accountName.length > 80 || !accountType || accountType.length > 40 || ownerName.length > 80 || !/^[A-Z0-9_-]{3,8}$/.test(currency) || !Number.isFinite(balance) || balance < 0)
+    return c.json({ error: 'Enter a valid account name, type, currency, and non-negative opening balance.' }, 400)
+  const db = c.env.family_expense_portal_db
+  await ensureWalletSchema(db)
+  try {
+    const result = await db.prepare(`INSERT INTO wallet_accounts (workspace_id, account_name, account_type, owner_name, currency, actual_balance, created_by)
+      VALUES (?, ?, ?, ?, ?, ?, ?)`).bind(wsId, accountName, accountType, ownerName, currency, balance, user.id).run()
+    const row = await db.prepare('SELECT * FROM wallet_accounts WHERE id = ? AND workspace_id = ?').bind(result.meta.last_row_id, wsId).first()
+    return c.json({ success: true, data: row }, 201)
+  } catch (err: any) {
+    if (String(err?.message || '').includes('UNIQUE')) return c.json({ error: 'An account with that name already exists in this workspace.' }, 409)
+    throw err
+  }
+})
+
+app.post('/api/workspaces/:wsId/wallets/:walletId/reconcile', async (c) => {
+  const user = c.get('user'), wsId = c.req.param('wsId'), walletId = Number(c.req.param('walletId'))
+  if (!(await hasWorkspaceAccess(c.env.family_expense_portal_db, wsId, user))) return c.json({ error: 'Forbidden' }, 403)
+  if (!Number.isSafeInteger(walletId) || walletId < 1) return c.json({ error: 'Invalid wallet id' }, 400)
+  const body = await c.req.json().catch(() => ({})), counted = Number(body.counted_balance), notes = String(body.notes || '').trim().slice(0, 500)
+  if (!Number.isFinite(counted) || counted < 0) return c.json({ error: 'Counted balance must be a non-negative number.' }, 400)
+  const db = c.env.family_expense_portal_db
+  await ensureWalletSchema(db)
+  const account = await db.prepare('SELECT actual_balance FROM wallet_accounts WHERE id = ? AND workspace_id = ? AND is_active = 1').bind(walletId, wsId).first<{ actual_balance: number }>()
+  if (!account) return c.json({ error: 'Wallet account not found' }, 404)
+  const previous = Number(account.actual_balance || 0), variance = counted - previous
+  await db.batch([
+    db.prepare(`INSERT INTO wallet_reconciliations (workspace_id, wallet_id, previous_balance, counted_balance, variance, notes, reconciled_by) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+      .bind(wsId, walletId, previous, counted, variance, notes || null, user.id),
+    db.prepare(`UPDATE wallet_accounts SET actual_balance = ?, updated_at = datetime('now') WHERE id = ? AND workspace_id = ?`)
+      .bind(counted, walletId, wsId)
+  ])
+  return c.json({ success: true, previous_balance: previous, counted_balance: counted, variance })
+})
+
+app.get('/api/workspaces/:wsId/wallets/:walletId/reconciliations', async (c) => {
+  const user = c.get('user'), wsId = c.req.param('wsId'), walletId = Number(c.req.param('walletId'))
+  if (!(await hasWorkspaceAccess(c.env.family_expense_portal_db, wsId, user))) return c.json({ error: 'Forbidden' }, 403)
+  const db = c.env.family_expense_portal_db
+  await ensureWalletSchema(db)
+  const { results } = await db.prepare(`SELECT r.*, u.display_name AS reconciled_by_name FROM wallet_reconciliations r
+    LEFT JOIN users u ON u.id = r.reconciled_by WHERE r.workspace_id = ? AND r.wallet_id = ? ORDER BY r.id DESC LIMIT 30`).bind(wsId, walletId).all()
+  return c.json({ data: results || [] })
 })
 
 app.get('/api/workspaces/:wsId/categories', async (c) => {
@@ -2486,7 +2630,8 @@ app.get('/api/workspaces/:wsId/summary', async (c) => {
   const { results: currencyRows } = await c.env.family_expense_portal_db
     .prepare(
       `SELECT COALESCE(NULLIF(UPPER(native_currency), 'MMK'), NULLIF(UPPER(currency), ''), 'MMK') AS currency,
-              entry_type, category, COUNT(*) AS tx_count, SUM(amount_mmk) AS total_amount
+              entry_type, category, COUNT(*) AS tx_count, SUM(amount_mmk) AS total_amount,
+              MAX(CASE WHEN COALESCE(notes, '') LIKE '[Sayin Retro Settlement]%' THEN 1 ELSE 0 END) AS is_retro_settlement
        FROM transactions
        WHERE workspace_id = ? AND tx_month = ?
        GROUP BY COALESCE(NULLIF(UPPER(native_currency), 'MMK'), NULLIF(UPPER(currency), ''), 'MMK'), entry_type, category
@@ -2503,8 +2648,8 @@ app.get('/api/workspaces/:wsId/summary', async (c) => {
     const count = Number(row.tx_count || 0)
     const item = currencyTotals[currency]
     const category = String(row.category || '').trim().toLowerCase()
-    if (category === 'carry to next month') item.carry_forward += String(row.notes || '').includes('[Sayin Retro Settlement]') ? amount : -amount
-    else if (category === 'carry from previous month') item.carry_forward += String(row.notes || '').includes('[Sayin Retro Settlement]') ? -amount : amount
+    if (category === 'carry to next month') item.carry_forward += Number(row.is_retro_settlement) ? amount : -amount
+    else if (category === 'carry from previous month') item.carry_forward += Number(row.is_retro_settlement) ? -amount : amount
     else if (row.entry_type === 'Income') item.income += amount
     else if (row.entry_type === 'Saving') item.saving += row.category === 'Saving Withdrawal' ? -amount : amount
     else item.expense += amount
@@ -2760,10 +2905,17 @@ app.post('/api/workspaces/:wsId/transactions/batch-delete', async (c) => {
   if (!ids.length) return c.json({ error: 'ids array is required' }, 400)
 
   const db = c.env.family_expense_portal_db
-  const stmts = ids.map((id: number) =>
-    db.prepare('DELETE FROM transactions WHERE id = ? AND workspace_id = ?').bind(id, wsId)
-  )
-  await db.batch(stmts)
-  return c.json({ success: true, deleted_count: ids.length })
+  await ensureBudgetPoolSchema(db)
+  const uniqueIds = [...new Set(ids)]
+  const rows = await Promise.all(uniqueIds.map((id) => db.prepare('SELECT id, receipt_key, tx_month, currency FROM transactions WHERE id = ? AND workspace_id = ?').bind(id, wsId).first<any>()))
+  const existing = rows.filter(Boolean)
+  if (existing.length) await db.batch(existing.map((row: any) => db.prepare('DELETE FROM transactions WHERE id = ? AND workspace_id = ?').bind(row.id, wsId)))
+  for (const row of existing) {
+    if (row.receipt_key) await c.env.family_expense_receipts.delete(row.receipt_key).catch(() => {})
+    await syncRetroSettlementPair(db, wsId, user.id, Number(row.id))
+    await syncCarryForwardPair(db, wsId, user.id, Number(row.id))
+    if (row.tx_month) await applyRetroactiveReconciliation(db, wsId, user.id, String(row.tx_month), String(row.currency || 'MMK'))
+  }
+  return c.json({ success: true, deleted_count: existing.length })
 })
 export default app
