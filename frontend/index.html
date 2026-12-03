@@ -2174,6 +2174,67 @@ input[type="date"]::-webkit-date-and-time-value {
     grid-template-columns: 1fr !important;
   }
 }
+    /* ==========================================================================
+   FIX: REMOVE DARK BLOCKS ON TRANSACTION ACTIONS BAR & DATA TABLE
+   ========================================================================== */
+
+/* 1. Transaction Actions bar & table toolbar နောက်ခံအမည်းကွက်များကို ရှင်းရန် */
+.tx-actions-bar,
+.transaction-actions,
+.table-local-toolbar,
+.table-wrap,
+.table-wrap::before,
+.table-wrap::after {
+  background: rgba(255, 255, 255, 0.04) !important;
+  background-image: none !important;
+  backdrop-filter: blur(18px) saturate(160%) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(160%) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  box-shadow: none !important;
+}
+
+/* 2. Table (thead, tbody, tr, th, td) ထဲက အမည်းကွက်ပိတ်များကို ဖန်သားပြင် အကြည်ရောင် ပြောင်းရန် */
+.table-wrap table,
+.table-wrap thead,
+.table-wrap tbody,
+.table-wrap tr {
+  background: transparent !important;
+  background-image: none !important;
+}
+
+.table-wrap th {
+  background: rgba(255, 255, 255, 0.08) !important;
+  background-image: none !important;
+  backdrop-filter: blur(12px) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.16) !important;
+}
+
+.table-wrap td {
+  background: rgba(255, 255, 255, 0.02) !important;
+  background-image: none !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+}
+
+.table-wrap tbody tr:hover td {
+  background: rgba(34, 211, 238, 0.08) !important;
+}
+
+/* Light Mode Support */
+[data-theme="light"] .table-local-toolbar,
+[data-theme="light"] .table-wrap {
+  background: rgba(255, 255, 255, 0.55) !important;
+  border-color: rgba(15, 23, 42, 0.12) !important;
+}
+
+[data-theme="light"] .table-wrap th {
+  background: rgba(255, 255, 255, 0.75) !important;
+  color: #0f172a !important;
+}
+
+[data-theme="light"] .table-wrap td {
+  background: rgba(255, 255, 255, 0.4) !important;
+  color: #0f172a !important;
+}
   </style>
   <link rel="stylesheet" href="./refinements.css" />
 </head>
