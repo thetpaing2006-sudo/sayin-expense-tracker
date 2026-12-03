@@ -1936,6 +1936,7 @@ input[type="date"]::-webkit-date-and-time-value {
             <button type="button" data-tab="dashboard">📊 Dashboard</button>
             <button type="button" data-tab="transactions">💳 Transaction</button>
             <button type="button" data-tab="workspace">💧 Pool Management</button>
+            <button type="button" data-tab="wallet">👛 Wallets</button>
             <button type="button" data-tab="admin" class="hidden">⚙ Admin</button>
           </nav>
           <div class="sidebar-footer">
@@ -1944,6 +1945,32 @@ input[type="date"]::-webkit-date-and-time-value {
         </aside>
 
         <div class="main-content">
+
+          <section id="tab-wallet" class="hidden">
+            <div class="card">
+              <div class="dash-header-bar" style="align-items:center; margin-bottom:12px;">
+                <div class="dash-title-zone"><h2>Wallets & Reconciliation</h2><p class="muted">လက်တွေ့ Cash၊ Bank နှင့် e-wallet balance များကို Income/Pool စာရင်းနှင့် သီးခြားစီ ထိန်းသိမ်းစစ်ဆေးရန်။</p></div>
+                <button type="button" class="small" id="walletRefreshBtn">Refresh</button>
+              </div>
+              <div class="kpi-grid" id="walletTotals"></div>
+              <div class="pool-grid" id="walletCards"></div>
+              <div id="walletEmpty" class="muted hidden" style="padding:14px 0;">Wallet account မရှိသေးပါ။ အောက်ပါ form မှ account အသစ်ထည့်ပါ။</div>
+            </div>
+            <div class="card">
+              <h3>Add Wallet / Account</h3>
+              <form id="walletCreateForm" class="grid-4">
+                <div><label for="walletName">Account name</label><input id="walletName" required maxlength="80" placeholder="e.g. Household Cash" /></div>
+                <div><label for="walletType">Type</label><select id="walletType"><option>Cash</option><option>Bank</option><option>KBZPay</option><option>WavePay</option><option>AYA Pay</option><option>Other</option></select></div>
+                <div><label for="walletOwner">Owner</label><input id="walletOwner" maxlength="80" placeholder="Husband / Wife / Shared" /></div>
+                <div><label for="walletCurrency">Currency</label><input id="walletCurrency" required maxlength="8" value="MMK" /></div>
+                <div><label for="walletOpening">Current / opening balance</label><input id="walletOpening" type="number" min="0" step="0.01" value="0" required /></div>
+                <div style="display:flex;align-items:end;"><button type="submit" class="primary">Add Account</button></div>
+              </form>
+              <p class="muted" style="font-size:12px;margin-bottom:0;">မှတ်ချက် - ဒီကဏ္ဍက အပြင်မှာရှိတဲ့ balance ကို သီးခြားမှတ်တမ်းတင်ပါတယ်။ Transaction ထည့်သွင်းမှုက Wallet balance ကို အလိုအလျောက်မပြောင်းပါ။ Reconcile လုပ်တိုင်း လက်တွေ့ရေတွက်ထားတဲ့ လက်ကျန်အသစ်ကို ထည့်ပါ။</p>
+            </div>
+            <div class="card"><h3>Recent Reconciliation History</h3><div class="table-wrap"><table><thead><tr><th>Date</th><th>Account</th><th>Previous</th><th>Counted</th><th>Difference</th><th>Notes</th><th>By</th></tr></thead><tbody id="walletHistoryBody"></tbody></table></div><div id="walletHistoryEmpty" class="muted hidden">Reconciliation မှတ်တမ်းမရှိသေးပါ။</div></div>
+          </section>
+
           <!-- Homepage Hub Tab -->
           <section id="tab-home">
             <div class="card home-hero">
@@ -3156,6 +3183,7 @@ input[type="date"]::-webkit-date-and-time-value {
       periodMode: VALID_PERIOD_MODES.includes(savedPeriodMode) ? savedPeriodMode : 'monthly',
       soundEnabled: localStorage.getItem(STORAGE_KEYS.sound) !== 'off',
       settings: null,
+      wallets: [],
       categories: [],
       pools: [],
       poolBalanceHistory: [],
@@ -3857,11 +3885,63 @@ const apiCache = new Map();
       setAuthUi(false);
     }
 
+
+    async function loadWallets() {
+      if (!state.wsId) return
+      const res = await apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/wallets`)
+      state.wallets = res.data || []
+      await renderWallets()
+    }
+
+    async function renderWallets() {
+      const cards = $('walletCards'), total = $('walletTotals'), body = $('walletHistoryBody')
+      if (!cards || !total || !body) return
+      const wallets = state.wallets || []
+      if ($('walletCurrency') && $('walletCurrency').value === 'MMK') $('walletCurrency').value = state.settings?.currency || 'MMK'
+      const totalsByCurrency = new Map()
+      wallets.forEach((w) => totalsByCurrency.set(w.currency, (totalsByCurrency.get(w.currency) || 0) + Number(w.actual_balance || 0)))
+      total.innerHTML = [...totalsByCurrency].map(([cur, amount]) => `<div class="kpi inc-border"><div class="label">Real-world Wallet Total</div><div class="val inc">${fmtNum(amount)} ${escapeHtml(cur)}</div><div class="sub">Across ${wallets.filter(w => w.currency === cur).length} account(s)</div></div>`).join('')
+      cards.innerHTML = wallets.map((w) => `<div class="pool-card"><div class="pool-header"><div><div class="pool-title">${escapeHtml(w.account_name)}</div><div class="muted" style="font-size:12px;">${escapeHtml(w.account_type)}${w.owner_name ? ` · ${escapeHtml(w.owner_name)}` : ''}</div></div><span class="mini-badge">${escapeHtml(w.currency)}</span></div><div class="pool-metrics"><div><span class="m-lbl">Current balance</span><strong class="rem-ok">${fmtNum(w.actual_balance)} ${escapeHtml(w.currency)}</strong></div><div><span class="m-lbl">Last reconciled</span><strong>${escapeHtml(w.last_reconciled_at || 'Not yet')}</strong></div></div><form class="wallet-reconcile-form" data-wallet-id="${Number(w.id)}"><label>Counted balance now (${escapeHtml(w.currency)})</label><input name="counted_balance" type="number" min="0" step="0.01" required value="${Number(w.actual_balance || 0)}"/><input name="notes" maxlength="500" placeholder="Optional note (cash count / statement date)" style="margin-top:6px;"/><button class="small primary" type="submit" style="margin-top:8px;">Reconcile</button></form></div>`).join('')
+      $('walletEmpty')?.classList.toggle('hidden', wallets.length > 0)
+      const hist = []
+      for (const w of wallets) {
+        const r = await apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/wallets/${Number(w.id)}/reconciliations`).catch(() => ({data:[]}))
+        for (const row of r.data || []) hist.push({...row, account_name:w.account_name, currency:w.currency})
+      }
+      hist.sort((a,b) => String(b.reconciled_at).localeCompare(String(a.reconciled_at)))
+      body.innerHTML = hist.slice(0,40).map((r) => `<tr><td>${escapeHtml(r.reconciled_at || '')}</td><td>${escapeHtml(r.account_name)}</td><td>${fmtNum(r.previous_balance)} ${escapeHtml(r.currency)}</td><td>${fmtNum(r.counted_balance)} ${escapeHtml(r.currency)}</td><td>${Number(r.variance) >= 0 ? '+' : ''}${fmtNum(r.variance)} ${escapeHtml(r.currency)}</td><td>${escapeHtml(r.notes || '')}</td><td>${escapeHtml(r.reconciled_by_name || '')}</td></tr>`).join('')
+      $('walletHistoryEmpty')?.classList.toggle('hidden', hist.length > 0)
+    }
+
+    $('walletCreateForm')?.addEventListener('submit', async (event) => {
+      event.preventDefault()
+      const form = event.currentTarget
+      try {
+        await apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/wallets`, {method:'POST', body:JSON.stringify({account_name:$('walletName').value.trim(),account_type:$('walletType').value,owner_name:$('walletOwner').value.trim(),currency:$('walletCurrency').value.trim().toUpperCase(),actual_balance:Number($('walletOpening').value)})})
+        form.reset(); $('walletCurrency').value = state.settings?.currency || 'MMK'; $('walletOpening').value='0'
+        await loadWallets(); toast('Wallet account added','success')
+      } catch (err) { toast(err.message,'error') }
+    })
+    $('walletCards')?.addEventListener('submit', async (event) => {
+      const form = event.target.closest('.wallet-reconcile-form')
+      if (!form) return
+      event.preventDefault()
+      const walletId = Number(form.dataset.walletId), data = new FormData(form)
+      try {
+        const result = await apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/wallets/${walletId}/reconcile`, {method:'POST',body:JSON.stringify({counted_balance:Number(data.get('counted_balance')),notes:String(data.get('notes')||'')})})
+        await loadWallets()
+        const diff = Number(result.variance || 0)
+        toast(`Reconciled. Difference: ${diff >= 0 ? '+' : ''}${fmtNum(diff)}`,'success')
+      } catch(err) { toast(err.message,'error') }
+    })
+    $('walletRefreshBtn')?.addEventListener('click', () => loadWallets().catch(err => toast(err.message,'error')))
+
+
     async function activateTab(target, playSound = true) {
       if (target === 'admin' && !isAnyAdmin()) { toast('Admin access required', 'error'); return; }
       if (playSound) SoundFX.nav();
       document.querySelectorAll('.nav-tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === target));
-      ['home', 'dashboard', 'transactions', 'workspace', 'admin'].forEach((t) => $('tab-' + t)?.classList.toggle('hidden', t !== target));
+      ['home', 'dashboard', 'transactions', 'workspace', 'wallet', 'admin'].forEach((t) => $('tab-' + t)?.classList.toggle('hidden', t !== target));
 
       if (target === 'home') renderHomeSummary();
       else if (target === 'dashboard') {
@@ -3872,6 +3952,7 @@ const apiCache = new Map();
       } else if (target === 'transactions') {
         renderTransactions();
       } else if (target === 'workspace') renderPoolManager();
+      else if (target === 'wallet') { try { await loadWallets(); } catch (err) { toast(err.message, 'error'); } }
       else if (target === 'admin') await loadFullAdminConsole();
     }
 
@@ -5525,7 +5606,13 @@ const apiCache = new Map();
         });
 
         const totalAllocated = yearlyPools.reduce((acc, p) => acc + Number(p.available_budget || 0), 0);
-        const totalRemaining = yearlyPools.reduce((acc, p) => acc + Number(p.remaining_balance || 0), 0);
+        // Pool envelopes reset monthly: the annual balance is the closing balance
+        // of the latest month in the selected year, never a sum of monthly balances.
+        const closingMonth = activeYearMonths.filter((ym) => ym <= currentYm).slice(-1)[0];
+        const closingMonthPools = closingMonth ? (state.yearlyPoolsByMonth?.[closingMonth] || []) : [];
+        const closingMonthTransactions = closingMonth ? yTx.filter((t) => getMonthFromDate(t.tx_date) === closingMonth) : [];
+        const closingMonthVm = closingMonth ? aggregateMonthlyTransactions(closingMonthTransactions, closingMonthPools, closingMonth, true) : { pools: [] };
+        const totalRemaining = (closingMonthVm.pools || []).reduce((acc, p) => acc + Number(p.remaining_balance || 0), 0);
         const netBalance = totalIncome - totalExpense - totalSaving + totalCarryForward;
         const cats = [...catMap.values()].sort((a, b) => Number(b.total_mmk || 0) - Number(a.total_mmk || 0));
 
@@ -6781,6 +6868,7 @@ const apiCache = new Map();
         savingCard.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openSavingTransactions(); } };
       }
       $('kpiPoolRemaining').textContent = `${fmtNum(totalRemaining)} ${cur}`;
+      $('kpiPoolRemSub').textContent = vm.isYearly ? 'Closing balance at the latest month in this year' : 'Available in pools';
       $('kpiPoolRemaining').className = `val ${totalRemaining < 0 ? 'exp' : totalRemaining === 0 ? 'warn' : 'inc'}`;
       if ($('kpiPoolRemTag')) {
         if (totalRemaining < 0) {
@@ -7976,7 +8064,7 @@ const apiCache = new Map();
       e.preventDefault(); const btn = $('sendCodeBtn'); btn.disabled = true;
       try {
         const res = await apiFetch('/api/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email: $('forgotEmail').value.trim() }) });
-        setStatus('forgotStatus', res.dev_reset_code ? `${res.message} (Code: ${res.dev_reset_code})` : res.message, 'ok');
+        setStatus('forgotStatus', res.message, 'ok');
         toast('Reset code generated', 'success');
       } catch (err) { setStatus('forgotStatus', err.message, 'err'); toast(err.message, 'error'); }
       finally { btn.disabled = false; }
