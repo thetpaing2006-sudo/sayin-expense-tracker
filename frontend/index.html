@@ -2061,6 +2061,45 @@ input[type="date"]::-webkit-date-and-time-value {
       backdrop-filter: none !important;
       padding: 2px 4px !important;
     }
+    /* ==========================================================================
+   FIX: .slicer-group (Day / Week / Monthly / Yearly) 2x2 GRID ALIGNMENT
+   ========================================================================== */
+.slicer-group {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 10px !important;
+  padding: 10px !important;
+  border-radius: 18px !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
+}
+
+.slicer-group .slicer-btn {
+  width: 100% !important;
+  min-width: 0 !important;
+  min-height: 42px !important;
+  padding: 8px 12px !important;
+  margin: 0 !important;
+  border-radius: 12px !important;
+  font-size: 13px !important;
+  line-height: 1.25 !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  box-sizing: border-box !important;
+}
+
+/* Desktop / ကျယ်တဲ့ မျက်နှာပြင်မှာ တစ်တန်းတည်း ၄ ခု ယှဉ်ချင်ရင် */
+@media (min-width: 900px) {
+  .slicer-group {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    width: auto !important;
+    padding: 6px !important;
+  }
+}
   </style>
   <link rel="stylesheet" href="./refinements.css" />
 </head>
