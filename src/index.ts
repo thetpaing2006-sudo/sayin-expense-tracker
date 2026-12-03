@@ -540,7 +540,6 @@ function transactionWalletAmount(tx: any): number {
   const type = String(tx.entry_type || '').toLowerCase()
   if (type === 'income') return amount
   if (type === 'expense') return -amount
-  const category = String(tx.category || '').toLowerCase()
   return /withdraw|withdrawal|release|cash out/.test(category) ? amount : -amount
 }
 
