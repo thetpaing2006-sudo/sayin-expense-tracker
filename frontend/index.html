@@ -281,6 +281,68 @@
       box-shadow: 0 12px 28px rgba(15, 23, 42, 0.15);
     }
 
+    /* Light mode fixes for sticky table cells and controls with legacy dark fills. */
+    [data-theme="light"] .table-wrap table th:first-child,
+    [data-theme="light"] .tx-table th:nth-child(2),
+    [data-theme="light"] .tx-table th:nth-child(3) {
+      background: #eaf2f9;
+      color: #1e293b;
+      box-shadow: 2px 0 5px rgba(15, 23, 42, 0.10);
+    }
+    [data-theme="light"] .table-wrap table td:first-child,
+    [data-theme="light"] .tx-table td:nth-child(2),
+    [data-theme="light"] .tx-table td:nth-child(3) {
+      background: #ffffff;
+      color: #0f172a;
+      box-shadow: 2px 0 5px rgba(15, 23, 42, 0.08);
+    }
+    [data-theme="light"] .table-wrap table tbody tr:hover td:first-child,
+    [data-theme="light"] .tx-table tbody tr:hover td:nth-child(2),
+    [data-theme="light"] .tx-table tbody tr:hover td:nth-child(3),
+    [data-theme="light"] .tx-table tbody tr.is-editing-row td:nth-child(2),
+    [data-theme="light"] .tx-table tbody tr.is-editing-row td:nth-child(3) {
+      background: #eef7fd;
+    }
+    [data-theme="light"] .sticky-table-toolbar {
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(241, 248, 253, 0.96));
+      border-bottom-color: rgba(15, 23, 42, 0.12);
+    }
+    [data-theme="light"] .table-local-toolbar {
+      background: #f1f5f9;
+      border-color: rgba(15, 23, 42, 0.14);
+    }
+
+    /* Month-close modal previously used inline dark-mode colors. */
+    [data-theme="light"] #monthCloseModalBackdrop {
+      background: rgba(15, 23, 42, 0.34) !important;
+    }
+    [data-theme="light"] #monthCloseModal {
+      background: #ffffff !important;
+      color: #0f172a !important;
+      border-color: rgba(15, 23, 42, 0.16) !important;
+      box-shadow: 0 24px 60px rgba(15, 23, 42, 0.20) !important;
+    }
+    [data-theme="light"] #monthCloseModal h3,
+    [data-theme="light"] #monthCloseModal label,
+    [data-theme="light"] #monthCloseModal span,
+    [data-theme="light"] #monthCloseModal div {
+      color: #0f172a;
+    }
+    [data-theme="light"] #monthCloseModal > div:nth-child(2) {
+      background: #f1f5f9 !important;
+    }
+    [data-theme="light"] #monthCloseModal input[type="number"] {
+      background: #ffffff !important;
+      color: #0f172a !important;
+      border-color: rgba(15, 23, 42, 0.20) !important;
+    }
+    [data-theme="light"] #monthCloseModal #mcCloseXBtn,
+    [data-theme="light"] #monthCloseModal #mcCancelBtn {
+      background: #f1f5f9 !important;
+      color: #0f172a !important;
+      border-color: rgba(15, 23, 42, 0.18) !important;
+    }
+
     *, *::before, *::after { box-sizing: border-box; }
     html, body {
       width: 100%;
