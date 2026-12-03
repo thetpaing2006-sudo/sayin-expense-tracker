@@ -1966,9 +1966,20 @@ input[type="date"]::-webkit-date-and-time-value {
                 <div><label for="walletOpening">Current / opening balance</label><input id="walletOpening" type="number" min="0" step="0.01" value="0" required /></div>
                 <div style="display:flex;align-items:end;"><button type="submit" class="primary">Add Account</button></div>
               </form>
-              <p class="muted" style="font-size:12px;margin-bottom:0;">မှတ်ချက် - ဒီကဏ္ဍက အပြင်မှာရှိတဲ့ balance ကို သီးခြားမှတ်တမ်းတင်ပါတယ်။ Transaction ထည့်သွင်းမှုက Wallet balance ကို အလိုအလျောက်မပြောင်းပါ။ Reconcile လုပ်တိုင်း လက်တွေ့ရေတွက်ထားတဲ့ လက်ကျန်အသစ်ကို ထည့်ပါ။</p>
+              <p class="muted" style="font-size:12px;margin-bottom:0;">Wallet နှင့်ချိတ်ထားသော Income/Expense/Saving transaction များက balance ကို အလိုအလျောက်ပြောင်းမည်။ Edit/Delete လုပ်လျှင်လည်း ပြန်ညှိပေးမည်။ Wallet မရွေးထားသော transaction များက မသက်ရောက်ပါ။</p>
             </div>
-            <div class="card"><h3>Recent Reconciliation History</h3><div class="table-wrap"><table><thead><tr><th>Date</th><th>Account</th><th>Previous</th><th>Counted</th><th>Difference</th><th>Notes</th><th>By</th></tr></thead><tbody id="walletHistoryBody"></tbody></table></div><div id="walletHistoryEmpty" class="muted hidden">Reconciliation မှတ်တမ်းမရှိသေးပါ။</div></div>
+            <div class="card">
+              <h3>Transfer Between Wallets</h3>
+              <form id="walletTransferForm" class="grid-4">
+                <div><label for="walletTransferFrom">From</label><select id="walletTransferFrom" required></select></div>
+                <div><label for="walletTransferTo">To</label><select id="walletTransferTo" required></select></div>
+                <div><label for="walletTransferAmount">Amount</label><input id="walletTransferAmount" type="number" min="0.01" step="any" required /></div>
+                <div><label for="walletTransferNotes">Note</label><input id="walletTransferNotes" maxlength="500" placeholder="Optional" /></div>
+                <div><button class="primary" type="submit">Record Transfer</button></div>
+              </form>
+              <p class="muted" style="font-size:12px;margin-bottom:0;">အကောင့်အချင်းချင်း လွှဲပြောင်းမှုကို Income/Expense အဖြစ်မသတ်မှတ်ဘဲ Wallet နှစ်ခုကြားသာ ရွှေ့ပေးသည်။ Currency တူရမည်။</p>
+            </div>
+            <div class="card"><h3>Recent Wallet Activity</h3><div class="table-wrap"><table><thead><tr><th>Date</th><th>Account</th><th>Activity</th><th>Amount</th><th>By</th></tr></thead><tbody id="walletHistoryBody"></tbody></table></div><div id="walletHistoryEmpty" class="muted hidden">Wallet activity မှတ်တမ်းမရှိသေးပါ။</div></div>
           </section>
 
           <!-- Homepage Hub Tab -->
@@ -2937,6 +2948,11 @@ input[type="date"]::-webkit-date-and-time-value {
                 <label for="txPayment">Payment Method</label>
                 <select id="txPayment"></select>
               </div>
+              <div>
+                <label for="txWallet">Wallet Account (optional)</label>
+                <select id="txWallet"><option value="">Do not link a wallet</option></select>
+                <div class="muted" style="margin-top:4px;">Updates this real-world balance; currency must match.</div>
+              </div>
               <div style="grid-column: span 2;">
                 <label for="txNotes">Notes</label>
                 <input type="text" id="txNotes" placeholder="Optional note" />
@@ -3897,6 +3913,9 @@ const apiCache = new Map();
       const cards = $('walletCards'), total = $('walletTotals'), body = $('walletHistoryBody')
       if (!cards || !total || !body) return
       const wallets = state.wallets || []
+      const walletOptions = '<option value="">Choose account</option>' + wallets.map((w) => `<option value="${Number(w.id)}">${escapeHtml(w.account_name)} · ${escapeHtml(w.currency)}</option>`).join('')
+      if ($('walletTransferFrom')) $('walletTransferFrom').innerHTML = walletOptions
+      if ($('walletTransferTo')) $('walletTransferTo').innerHTML = walletOptions
       if ($('walletCurrency') && $('walletCurrency').value === 'MMK') $('walletCurrency').value = state.settings?.currency || 'MMK'
       const totalsByCurrency = new Map()
       wallets.forEach((w) => totalsByCurrency.set(w.currency, (totalsByCurrency.get(w.currency) || 0) + Number(w.actual_balance || 0)))
@@ -3905,11 +3924,11 @@ const apiCache = new Map();
       $('walletEmpty')?.classList.toggle('hidden', wallets.length > 0)
       const hist = []
       for (const w of wallets) {
-        const r = await apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/wallets/${Number(w.id)}/reconciliations`).catch(() => ({data:[]}))
+        const r = await apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/wallets/${Number(w.id)}/movements`).catch(() => ({data:[]}))
         for (const row of r.data || []) hist.push({...row, account_name:w.account_name, currency:w.currency})
       }
-      hist.sort((a,b) => String(b.reconciled_at).localeCompare(String(a.reconciled_at)))
-      body.innerHTML = hist.slice(0,40).map((r) => `<tr><td>${escapeHtml(r.reconciled_at || '')}</td><td>${escapeHtml(r.account_name)}</td><td>${fmtNum(r.previous_balance)} ${escapeHtml(r.currency)}</td><td>${fmtNum(r.counted_balance)} ${escapeHtml(r.currency)}</td><td>${Number(r.variance) >= 0 ? '+' : ''}${fmtNum(r.variance)} ${escapeHtml(r.currency)}</td><td>${escapeHtml(r.notes || '')}</td><td>${escapeHtml(r.reconciled_by_name || '')}</td></tr>`).join('')
+      hist.sort((a,b) => String(b.activity_date || b.created_at).localeCompare(String(a.activity_date || a.created_at)))
+      body.innerHTML = hist.slice(0,40).map((r) => `<tr><td>${escapeHtml(r.activity_date || r.created_at || '')}</td><td>${escapeHtml(r.account_name)}</td><td>${escapeHtml(r.activity_description || r.movement_type || '')}</td><td style="color:${Number(r.amount) >= 0 ? 'var(--income)' : 'var(--expense)'}">${Number(r.amount) >= 0 ? '+' : ''}${fmtNum(r.amount)} ${escapeHtml(r.currency)}</td><td>${escapeHtml(r.created_by_name || '')}</td></tr>`).join('')
       $('walletHistoryEmpty')?.classList.toggle('hidden', hist.length > 0)
     }
 
@@ -3933,6 +3952,14 @@ const apiCache = new Map();
         const diff = Number(result.variance || 0)
         toast(`Reconciled. Difference: ${diff >= 0 ? '+' : ''}${fmtNum(diff)}`,'success')
       } catch(err) { toast(err.message,'error') }
+    })
+    $('walletTransferForm')?.addEventListener('submit', async (event) => {
+      event.preventDefault()
+      try {
+        await apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/wallets/transfer`, { method: 'POST', body: JSON.stringify({ from_wallet_id: Number($('walletTransferFrom').value), to_wallet_id: Number($('walletTransferTo').value), amount: Number($('walletTransferAmount').value), notes: $('walletTransferNotes').value.trim() }) })
+        $('walletTransferAmount').value = ''; $('walletTransferNotes').value = ''
+        await loadWallets(); toast('Wallet transfer recorded', 'success')
+      } catch (err) { toast(err.message, 'error') }
     })
     $('walletRefreshBtn')?.addEventListener('click', () => loadWallets().catch(err => toast(err.message,'error')))
 
@@ -3985,6 +4012,7 @@ const apiCache = new Map();
         if ($('currencyLabel')) $('currencyLabel').textContent = $('txCurrency')?.value || baseCur;
         if ($('txBasePreviewHint')) $('txBasePreviewHint').textContent = `Entered amount ကို ဒီ currency နဲ့ပဲ သိမ်းမည်`;
         $('txPayment').value = editRow.payment_method || (state.settings?.payment_methods?.[0] || 'Cash');
+        renderTxWalletOptions(editRow.wallet_id ? String(editRow.wallet_id) : '');
         $('txNotes').value = editRow.notes || '';
         $('txReceipt').value = '';
         const currentReceiptWrap = $('currentReceiptWrap');
@@ -4003,6 +4031,7 @@ const apiCache = new Map();
         $('txFormTitle').textContent = 'Add New Transaction';
         $('txDate').value = new Date().toISOString().slice(0, 10);
         $('txType').value = 'Expense';
+        renderTxWalletOptions();
         $('txPool').value = '';
         updateCategoryDropdown(true);
         updatePoolBalanceHint();
@@ -4140,6 +4169,8 @@ const apiCache = new Map();
     });
     const extraTxResults = restResults.slice(0, extraMonths.length);
     const extraPoolResults = restResults.slice(extraMonths.length);
+        const walletRes = await apiFetch(`/api/workspaces/${ws}/wallets`).catch(() => ({ data: [] }));
+        state.wallets = walletRes.data || [];
         state.settings = setRes.data;
         state.categories = catRes.data || [];
         state.transactions = (txRes.data || []).filter((t) => { const tm = getMonthFromDate(t.tx_date); return !tm || tm === state.month; });
@@ -4228,6 +4259,7 @@ const apiCache = new Map();
         renderHomeSummary();
         renderDashboard();
         renderTransactions();
+        if (!$('tab-wallet')?.classList.contains('hidden')) await renderWallets();
       } finally {
         if (reqId === wsLoadSeq) {
           if (refreshBtn) { refreshBtn.disabled = false; refreshBtn.textContent = '↻ Refresh'; }
@@ -4238,6 +4270,17 @@ const apiCache = new Map();
 
     function getNormalizedPoolsForMonth() { return buildMonthlyViewModel().pools || []; }
 
+    function renderTxWalletOptions(selectedId = '') {
+      const select = $('txWallet')
+      if (!select) return
+      const currency = String($('txCurrency')?.value || state.settings?.currency || 'MMK').toUpperCase()
+      const available = (state.wallets || []).filter((w) => String(w.currency || '').toUpperCase() === currency)
+      select.innerHTML = '<option value="">Do not link a wallet</option>' + available.map((w) => `<option value="${Number(w.id)}">${escapeHtml(w.account_name)} · ${escapeHtml(w.currency)} · ${fmtNum(w.actual_balance)}</option>`).join('')
+      select.value = selectedId && available.some((w) => Number(w.id) === Number(selectedId)) ? String(selectedId) : ''
+    }
+
+    $('txCurrency')?.addEventListener('change', () => renderTxWalletOptions())
+
     function renderFormOptions() {
       const s = state.settings || {};
       $('currencyLabel').textContent = s.currency || 'MMK';
@@ -4245,6 +4288,7 @@ const apiCache = new Map();
       $('txMember').innerHTML = members.map((m) => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('');
       const payments = Array.isArray(s.payment_methods) && s.payment_methods.length ? s.payment_methods : ['Cash'];
       $('txPayment').innerHTML = payments.map((p) => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
+      renderTxWalletOptions();
       const pools = getNormalizedPoolsForMonth();
       const plainPoolOpts = '<option value="">No Default Pool (General)</option>' + pools.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.pool_name)}</option>`).join('');
       if ($('newCatPool')) $('newCatPool').innerHTML = '<option value="">No Default Pool (Optional)</option>' + pools.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.pool_name)}</option>`).join('');
@@ -8107,6 +8151,7 @@ const apiCache = new Map();
         const todayMonth = new Date().toISOString().slice(0, 7);
         const settlementMonth = todayMonth && txMonth && txMonth < todayMonth ? todayMonth : '';
         const { amount, currency } = getTransactionAmount();
+        const walletValue = $('txWallet')?.value || '';
         if (!(amount > 0)) {
           throw new Error('ပမာဏကို 0 ထက်ကြီးအောင် ဖြည့်သွင်းပါ');
         }
@@ -8119,6 +8164,7 @@ const apiCache = new Map();
           amount_mmk: amount,
           currency,
           payment_method: $('txPayment').value,
+          wallet_id: walletValue ? Number(walletValue) : null,
           notes: $('txNotes').value.trim(),
           pool_id: poolVal ? Number(poolVal) : null,
           retro_settlement_month: settlementMonth
