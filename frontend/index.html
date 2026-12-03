@@ -2235,6 +2235,52 @@ input[type="date"]::-webkit-date-and-time-value {
   background: rgba(255, 255, 255, 0.4) !important;
   color: #0f172a !important;
 }
+
+    /* Sticky table columns must stay opaque. The glass overrides above use
+       !important, so these must be declared after them (and also use
+       !important) or scrolled content shows through the frozen columns. */
+    .table-wrap table th:first-child,
+    .tx-table th:nth-child(2),
+    .tx-table th:nth-child(3) {
+      background: #0e2238 !important;
+      background-image: none !important;
+    }
+    .table-wrap table td:first-child,
+    .tx-table td:nth-child(2),
+    .tx-table td:nth-child(3) {
+      background: #0b1b31 !important;
+      background-image: none !important;
+    }
+    .table-wrap tbody tr:hover td:first-child,
+    .tx-table tbody tr:hover td:nth-child(2),
+    .tx-table tbody tr:hover td:nth-child(3),
+    .tx-table tbody tr.is-editing-row td:nth-child(2),
+    .tx-table tbody tr.is-editing-row td:nth-child(3) {
+      background: #10304b !important;
+      background-image: none !important;
+    }
+    [data-theme="light"] .table-wrap table th:first-child,
+    [data-theme="light"] .tx-table th:nth-child(2),
+    [data-theme="light"] .tx-table th:nth-child(3) {
+      background: #eaf2f9 !important;
+      background-image: none !important;
+      color: #1e293b !important;
+    }
+    [data-theme="light"] .table-wrap table td:first-child,
+    [data-theme="light"] .tx-table td:nth-child(2),
+    [data-theme="light"] .tx-table td:nth-child(3) {
+      background: #ffffff !important;
+      background-image: none !important;
+      color: #0f172a !important;
+    }
+    [data-theme="light"] .table-wrap tbody tr:hover td:first-child,
+    [data-theme="light"] .tx-table tbody tr:hover td:nth-child(2),
+    [data-theme="light"] .tx-table tbody tr:hover td:nth-child(3),
+    [data-theme="light"] .tx-table tbody tr.is-editing-row td:nth-child(2),
+    [data-theme="light"] .tx-table tbody tr.is-editing-row td:nth-child(3) {
+      background: #eef7fd !important;
+      background-image: none !important;
+    }
   </style>
   <link rel="stylesheet" href="./refinements.css" />
 </head>
@@ -3633,6 +3679,19 @@ input[type="date"]::-webkit-date-and-time-value {
     const VALID_PERIOD_MODES = ['day', 'week', 'monthly', 'yearly'];
     const savedPeriodMode = localStorage.getItem(STORAGE_KEYS.period);
 
+    // Local-calendar date helpers. toISOString() returns UTC, which shifts the
+    // date back one day (and the month back one month at month start) for
+    // Myanmar (UTC+06:30) between 00:00 and 06:30 local time.
+    function getLocalIsoDate(date = new Date()) {
+      const d = date instanceof Date ? date : new Date(date);
+      if (Number.isNaN(d.getTime())) return '';
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+
+    function getLocalMonthStr(date = new Date()) {
+      return getLocalIsoDate(date).slice(0, 7);
+    }
+
     const state = {
       apiBase: DEFAULT_API_BASE,
       token: localStorage.getItem(STORAGE_KEYS.token) || '',
@@ -3640,8 +3699,8 @@ input[type="date"]::-webkit-date-and-time-value {
       isAdmin: false,
       workspaces: [],
       wsId: localStorage.getItem(STORAGE_KEYS.wsId) || '',
-      month: new Date().toISOString().slice(0, 7),
-      anchorDate: new Date().toISOString().slice(0, 10),
+      month: getLocalMonthStr(),
+      anchorDate: getLocalIsoDate(),
       periodMode: VALID_PERIOD_MODES.includes(savedPeriodMode) ? savedPeriodMode : 'monthly',
       soundEnabled: localStorage.getItem(STORAGE_KEYS.sound) !== 'off',
       settings: null,
@@ -3741,7 +3800,7 @@ input[type="date"]::-webkit-date-and-time-value {
     }
 
     function getWeekRangeFromDate(dateStr) {
-      const iso = normalizeIsoDate(dateStr) || new Date().toISOString().slice(0, 10);
+      const iso = normalizeIsoDate(dateStr) || getLocalIsoDate();
       const [y, m, d] = iso.split('-').map(Number);
       const dt = new Date(Date.UTC(y, m - 1, d));
       const dayOfWeek = dt.getUTCDay();
@@ -4142,6 +4201,10 @@ input[type="date"]::-webkit-date-and-time-value {
         headers.set('Content-Type', 'application/json');
       }
       const method = (options.method || 'GET').toUpperCase();
+      // Any write invalidates read caches, even when the caller used apiFetch()
+      // directly instead of cachedApiFetch(). Otherwise the reload right after
+      // a successful save can render the pre-save list/totals for up to 45s.
+      if (method !== 'GET') invalidateApiCacheForWrite(path);
       let res;
       try {
         res = await fetch(getApiUrl(path), { ...options, headers, cache: method === 'GET' ? 'no-store' : options.cache });
@@ -4160,19 +4223,23 @@ const apiCache = new Map();
   const CACHE_TTL_MS = 45 * 1000;
   const LONG_CACHE_TTL_MS = 10 * 60 * 1000; // categories, members, settings တို့ကို ၁၀ မိနစ်ကြာ သိမ်းထားမည်
 
+  function invalidateApiCacheForWrite(path = '') {
+    if (path.includes('/categories') || path.includes('/members') || path.includes('/settings')) {
+      apiCache.clear();
+      return;
+    }
+    for (const key of apiCache.keys()) {
+      if (!key.includes('/categories') && !key.includes('/members') && !key.includes('/settings')) {
+        apiCache.delete(key);
+      }
+    }
+  }
+
   async function cachedApiFetch(path, options = {}) {
     const method = (options.method || 'GET').toUpperCase();
     if (method !== 'GET') {
       // Write လုပ်လိုက်ရင် Static data (categories/members/settings) မဟုတ်တဲ့ transaction/summary/pool cache တွေကိုပဲ ရှင်းမည်
-      for (const key of apiCache.keys()) {
-        if (!key.includes('/categories') && !key.includes('/members') && !key.includes('/settings')) {
-          apiCache.delete(key);
-        }
-      }
-      // တကယ်လို့ settings/categories/members ကိုယ်တိုင် ပြင်တာဆိုရင်တော့ အကုန်ရှင်းမည်
-      if (path.includes('/categories') || path.includes('/members') || path.includes('/settings')) {
-        apiCache.clear();
-      }
+      invalidateApiCacheForWrite(path);
       return apiFetch(path, options);
     }
 
@@ -4538,14 +4605,16 @@ const apiCache = new Map();
       if (editRow) {
         $('editingTxId').value = String(editRow.id);
         $('txFormTitle').textContent = 'Edit Transaction';
-        $('txDate').value = normalizeIsoDate(editRow.tx_date) || new Date().toISOString().slice(0, 10);
+        $('txDate').value = normalizeIsoDate(editRow.tx_date) || getLocalIsoDate();
         $('txMember').value = editRow.member_name || (state.settings?.members?.[0] || '');
         $('txType').value = editRow.entry_type || 'Expense';
         updateCategoryDropdown();
         $('txCategory').value = editRow.category || '';
         $('txPool').value = editRow.pool_id ? String(editRow.pool_id) : '';
         updatePoolBalanceHint();
-        if ($('txCurrency')) $('txCurrency').value = String(editRow.currency || editRow.native_currency || baseCur).toUpperCase();
+        // Use the same canonical resolver as the table/summary. Reading
+        // `currency` first turned legacy THB/USD rows into MMK on edit/save.
+        if ($('txCurrency')) $('txCurrency').value = getTransactionCurrency(editRow);
         $('txAmount').value = Number(editRow.amount_mmk || 0) || '';
         if ($('currencyLabel')) $('currencyLabel').textContent = $('txCurrency')?.value || baseCur;
         if ($('txBasePreviewHint')) $('txBasePreviewHint').textContent = `Entered amount ကို ဒီ currency နဲ့ပဲ သိမ်းမည်`;
@@ -4569,7 +4638,7 @@ const apiCache = new Map();
         $('editingTxId').value = '';
         if ($('txWallet')) { delete $('txWallet').dataset.originalWalletId; delete $('txWallet').dataset.walletContextKey; delete $('txWallet').dataset.walletInitialized; }
         $('txFormTitle').textContent = 'Add New Transaction';
-        $('txDate').value = new Date().toISOString().slice(0, 10);
+        $('txDate').value = getLocalIsoDate();
         $('txType').value = 'Expense';
         $('txPool').value = '';
         updateCategoryDropdown(true);
@@ -4717,14 +4786,21 @@ const apiCache = new Map();
         state.summary = sumRes.summary || { total_income: 0, total_expense: 0, total_saving: 0, total_carry_forward: 0, net_balance: 0, total_pool_allocated: 0, total_pool_remaining: 0, unallocated_income: 0 };
         state.categorySummary = sumRes.categories || [];
         const previousMonthForPools = getPreviousMonthStr(state.month);
-        const previousMonthSummaryIndex = prevFiveMonths.indexOf(previousMonthForPools);
-        const previousMonthPools = previousMonthSummaryIndex >= 0 ? (prevSumResults[previousMonthSummaryIndex]?.pools || []) : [];
+        // summary-range only returns monthly totals, not per-pool rows, so the
+        // previous month's "spent" used to always read 0 and suggest "Use 0".
+        // Read the previous month's summary for the per-pool breakdown.
+        const previousMonthPoolRes = previousMonthForPools
+          ? await cachedApiFetch(`/api/workspaces/${ws}/summary?month=${encodeURIComponent(previousMonthForPools)}${bust}`).catch(() => null)
+          : null;
+        const previousMonthPools = Array.isArray(previousMonthPoolRes?.pools) ? previousMonthPoolRes.pools : [];
+        const hasPreviousPoolData = Boolean(previousMonthPoolRes);
         const previousPoolsByName = new Map(previousMonthPools.map((pool) => [String(pool.pool_name), pool]));
         state.pools = (sumRes.pools || []).map((pool) => {
           const previous = previousPoolsByName.get(String(pool.pool_name));
           return {
             ...pool,
             previous_month: previousMonthForPools,
+            previous_data_available: hasPreviousPoolData,
             previous_allocated_amount: Number(previous?.allocated_amount ?? previous?.available_budget ?? 0),
             previous_spent_amount: Number(previous?.spent_amount || 0),
             previous_remaining_balance: Number(previous?.remaining_balance || 0),
@@ -5788,8 +5864,10 @@ const apiCache = new Map();
                   </div>
                 </td>
                 <td>
-                  <div class="muted" style="font-size:11px;">${escapeHtml(p.previous_month || getPreviousMonthStr(state.month))} spent: ${fmtNum(Number(p.previous_spent_amount || 0))} ${escapeHtml(cur)}</div>
-                  <button type="button" class="small" style="margin-top:4px;" onclick="applyPoolSuggestion(${pid}, ${Number(p.suggested_allocation || 0)})">Use ${fmtNum(Number(p.suggested_allocation || 0))}</button>
+                  ${p.previous_data_available === false
+                    ? `<div class="muted" style="font-size:11px;">${escapeHtml(p.previous_month || getPreviousMonthStr(state.month))} spent: —</div>`
+                    : `<div class="muted" style="font-size:11px;">${escapeHtml(p.previous_month || getPreviousMonthStr(state.month))} spent: ${fmtNum(Number(p.previous_spent_amount || 0))} ${escapeHtml(cur)}</div>
+                  <button type="button" class="small" style="margin-top:4px;" onclick="applyPoolSuggestion(${pid}, ${Number(p.suggested_allocation || 0)})">Use ${fmtNum(Number(p.suggested_allocation || 0))}</button>`}
                 </td>
                 <td>${deltaText}</td>
                 <td>${fmtNum(p.spent_amount)} ${escapeHtml(cur)}</td>
@@ -8167,8 +8245,6 @@ const apiCache = new Map();
             const isChecked = selectedTxIds.has(rowId);
             const displayDate = normalizeIsoDate(r.tx_date) || r.tx_date || '';
             const displayDateTime = formatTxDateTimeForTable(r);
-           // const displayDateTime = formatTxDateTimeForTable(r);
-            const safeDateTime = escapeHtml(displayDateTime);
             if (isBulkEditingTx) {
               return `
                 <tr data-tx-id="${rowId}" class="is-editing-row" onkeydown="if(event.key==='Escape'){event.preventDefault();toggleBulkEditTx(false);}">
@@ -8184,7 +8260,6 @@ const apiCache = new Map();
                   <td><button type="button" class="small view-receipt-btn" data-tx-id="${rowId}" data-receipt-key="${escapeHtml(r.receipt_key || '')}">${r.receipt_key ? 'View' : 'Add Receipt'}</button></td>
                   <td class="muted" title="${escapeHtml(displayDateTime)}">${escapeHtml(displayDateTime)}</td>
                   <td><button type="button" class="small danger" onclick="deleteTx(${rowId})">Delete</button></td>
-                  <td class="text-end text-nowrap">${safeDateTime}</td>
                 </tr>
 
               `;
@@ -8206,7 +8281,6 @@ const apiCache = new Map();
                 <td><button type="button" class="small view-receipt-btn" data-tx-id="${rowId}" data-receipt-key="${escapeHtml(r.receipt_key || '')}">${r.receipt_key ? 'View' : 'Add Receipt'}</button></td>
                 <td title="${escapeHtml(displayDateTime)}">${escapeHtml(displayDateTime)}</td>
                 <td><button type="button" class="small danger" onclick="deleteTx(${rowId})">Delete</button></td>
-                <td class="text-end text-nowrap">${safeDateTime}</td>
               </tr>
             `;
           }).join('')
@@ -8645,7 +8719,7 @@ const apiCache = new Map();
       })].join('\n');
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' }));
-      a.download = `sayin-admin-transactions-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.download = `sayin-admin-transactions-${getLocalIsoDate()}.csv`;
       a.click();
     });
 
@@ -8726,7 +8800,7 @@ const apiCache = new Map();
         const poolVal = $('txPool').value;
         const txDateVal = $('txDate').value;
         const txMonth = getMonthFromDate(txDateVal);
-        const todayMonth = new Date().toISOString().slice(0, 7);
+        const todayMonth = getLocalMonthStr();
         const settlementMonth = todayMonth && txMonth && txMonth < todayMonth ? todayMonth : '';
         const { amount, currency } = getTransactionAmount();
         const walletValue = $('txWallet')?.value || '';
@@ -8906,8 +8980,8 @@ const apiCache = new Map();
     });
 
     $('monthFilter').addEventListener('change', async (e) => {
-      state.month = e.target.value || new Date().toISOString().slice(0, 7);
-      const todayIso = new Date().toISOString().slice(0, 10);
+      state.month = e.target.value || getLocalMonthStr();
+      const todayIso = getLocalIsoDate();
       state.anchorDate = todayIso.startsWith(state.month) ? todayIso : `${state.month}-01`;
       selectedTxIds.clear(); dirtyPoolIds.clear(); isPoolBulkEditMode = false; isBulkEditingTx = false; closeDashboardDrilldown();
       try { await loadWorkspaceDetails(); } catch (err) { toast(err.message, 'error'); }
@@ -8922,7 +8996,7 @@ const apiCache = new Map();
       applyTheme(localStorage.getItem(STORAGE_KEYS.theme) || 'dark');
       syncSoundButton();
       $('monthFilter').value = state.month;
-      $('txDate').value = new Date().toISOString().slice(0, 10);
+      $('txDate').value = getLocalIsoDate();
       syncSlicerButtons();
 
       if (state.token) {
@@ -9878,6 +9952,7 @@ const apiCache = new Map();
         document.querySelectorAll('[data-inline-card].is-expanded').forEach((cardEl) => {
           cardEl.classList.remove('is-expanded');
           cardEl.setAttribute('aria-expanded', 'false');
+          cardEl.removeAttribute('aria-controls');
         });
         closeDashboardDrilldown();
       });
