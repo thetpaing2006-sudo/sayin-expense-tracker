@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#071b2e" />
-  <link id="pwaManifestLink" rel="manifest" href="data:application/manifest+json,%7B%22name%22%3A%22Sayin%20%E2%80%94%20Budget%20Pool%20Portal%22%2C%22short_name%22%3A%22Sayin%22%2C%22start_url%22%3A%22.%2F%22%2C%22scope%22%3A%22.%2F%22%2C%22display%22%3A%22standalone%22%2C%22orientation%22%3A%22portrait-primary%22%2C%22background_color%22%3A%22%23051221%22%2C%22theme_color%22%3A%22%23071b2e%22%2C%22icons%22%3A%5B%7B%22src%22%3A%22.%2Fsayin-logo-cropped-transparent.png%22%2C%22sizes%22%3A%22512x512%22%2C%22type%22%3A%22image%2Fpng%22%2C%22purpose%22%3A%22any%22%7D%5D%7D" />
+  <meta name="theme-color" content="#1a1818" />
+  <link id="pwaManifestLink" rel="manifest" href="data:application/manifest+json,%7B%22name%22%3A%22Sayin%20%E2%80%94%20Budget%20Pool%20Portal%22%2C%22short_name%22%3A%22Sayin%22%2C%22start_url%22%3A%22.%2F%22%2C%22scope%22%3A%22.%2F%22%2C%22display%22%3A%22standalone%22%2C%22orientation%22%3A%22portrait-primary%22%2C%22background_color%22%3A%22%231a1818%22%2C%22theme_color%22%3A%22%231a1818%22%2C%22icons%22%3A%5B%7B%22src%22%3A%22.%2Fsayin-logo-cropped-transparent.png%22%2C%22sizes%22%3A%22512x512%22%2C%22type%22%3A%22image%2Fpng%22%2C%22purpose%22%3A%22any%22%7D%5D%7D" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -12,19 +12,19 @@
   <link id="appleTouchIconLink" rel="apple-touch-icon" sizes="180x180" href="./sayin-logo.png" />
   <link rel="icon" type="image/png" sizes="32x32" href="./sayin-logo.png?v=1" />
   <link rel="icon" type="image/png" sizes="192x192" href="./sayin-logo.png?v=1" />
-  <title>Sayin — စာရင်း & Budget Pool Portal</title>
+  <title>Sayin — Family Ledger</title>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
   <style>
     :root {
       --bg: #050b16;
-      --bg-glow-1: rgba(6, 182, 212, 0.24);
+      --bg-glow-1: rgba(163, 143, 124, 0.24);
       --bg-glow-2: rgba(16, 185, 129, 0.20);
       --bg-glow-3: rgba(99, 102, 241, 0.16);
       --bg-glow-4: rgba(244, 63, 94, 0.10);
       --surface: rgba(11, 20, 38, 0.72);
       --surface-solid: rgba(9, 17, 33, 0.96);
       --surface-2: rgba(17, 30, 56, 0.68);
-      --border: rgba(56, 189, 248, 0.22);
+      --border: rgba(174, 152, 130, 0.22);
       --border-soft: rgba(148, 163, 184, 0.14);
       --aqua-shine: rgba(255, 255, 255, 0.22);
       --text: #f8fafc;
@@ -44,14 +44,14 @@
       --shadow:
         0 20px 44px rgba(2, 8, 20, 0.56),
         inset 0 1px 0 var(--aqua-shine),
-        inset 0 -1px 0 rgba(34, 211, 238, 0.12);
+        inset 0 -1px 0 rgba(201, 183, 163, 0.12);
     }
 
     /* ================= LIGHT MODE OVERRIDES (HIGH CONTRAST & CRISP AQUA GLASS) ================= */
     [data-theme="light"] {
       --bg: #e7eef6;
-      --bg-glow-1: rgba(2, 132, 199, 0.16);
-      --bg-glow-2: rgba(13, 148, 136, 0.13);
+      --bg-glow-1: rgba(116, 94, 74, 0.16);
+      --bg-glow-2: rgba(117, 105, 92, 0.13);
       --bg-glow-3: rgba(59, 130, 246, 0.12);
       --bg-glow-4: rgba(14, 165, 233, 0.10);
       --surface: rgba(255, 255, 255, 0.92);
@@ -91,7 +91,7 @@
 
     [data-theme="light"] .drilldown-card {
       background: linear-gradient(155deg, rgba(240, 249, 255, 0.98) 0%, rgba(255, 255, 255, 0.98) 100%);
-      border-color: rgba(2, 132, 199, 0.45);
+      border-color: rgba(116, 94, 74, 0.45);
       color: #0f172a;
     }
 
@@ -105,14 +105,14 @@
     }
 
     [data-theme="light"] .brand-logo-box {
-      background: linear-gradient(145deg, rgba(2, 132, 199, 0.14), rgba(13, 148, 136, 0.12));
-      border-color: rgba(2, 132, 199, 0.35);
-      box-shadow: 0 4px 12px rgba(2, 132, 199, 0.12), inset 0 1px 0 #ffffff;
+      background: linear-gradient(145deg, rgba(116, 94, 74, 0.14), rgba(117, 105, 92, 0.12));
+      border-color: rgba(116, 94, 74, 0.35);
+      box-shadow: 0 4px 12px rgba(116, 94, 74, 0.12), inset 0 1px 0 #ffffff;
     }
     [data-theme="light"] .brand-fallback { color: #0369a1; }
     [data-theme="light"] .launcher-icon {
-      background: rgba(2, 132, 199, 0.12);
-      border-color: rgba(2, 132, 199, 0.32);
+      background: rgba(116, 94, 74, 0.12);
+      border-color: rgba(116, 94, 74, 0.32);
     }
     [data-theme="light"] .launcher-meta { color: #0369a1; }
 
@@ -124,15 +124,15 @@
     }
     [data-theme="light"] button:hover:not(:disabled) {
       background: #ffffff;
-      border-color: rgba(2, 132, 199, 0.55);
-      box-shadow: 0 4px 12px rgba(2, 132, 199, 0.14);
+      border-color: rgba(116, 94, 74, 0.55);
+      box-shadow: 0 4px 12px rgba(116, 94, 74, 0.14);
     }
     [data-theme="light"] button.primary {
       background: linear-gradient(135deg, #0284c7 0%, #0d9488 100%);
       border-color: transparent;
       color: #ffffff;
       text-shadow: 0 1px 1px rgba(0, 0, 0, 0.25);
-      box-shadow: 0 6px 16px rgba(2, 132, 199, 0.24);
+      box-shadow: 0 6px 16px rgba(116, 94, 74, 0.24);
     }
     [data-theme="light"] button.danger {
       background: rgba(225, 29, 72, 0.10);
@@ -162,11 +162,11 @@
       color: #0f172a;
     }
     [data-theme="light"] .sidebar-nav button.active {
-      background: linear-gradient(90deg, rgba(2, 132, 199, 0.16) 0%, rgba(13, 148, 136, 0.14) 100%);
-      border-color: rgba(2, 132, 199, 0.42);
+      background: linear-gradient(90deg, rgba(116, 94, 74, 0.16) 0%, rgba(117, 105, 92, 0.14) 100%);
+      border-color: rgba(116, 94, 74, 0.42);
       color: #0369a1;
       font-weight: 800;
-      box-shadow: 0 2px 8px rgba(2, 132, 199, 0.12);
+      box-shadow: 0 2px 8px rgba(116, 94, 74, 0.12);
     }
 
     /* Slicer Group in Light Mode */
@@ -188,7 +188,7 @@
       background: linear-gradient(135deg, #0284c7 0%, #0d9488 100%);
       color: #ffffff;
       border-color: transparent;
-      box-shadow: 0 3px 10px rgba(2, 132, 199, 0.25);
+      box-shadow: 0 3px 10px rgba(116, 94, 74, 0.25);
     }
 
     /* KPI Tags & Status Chips in Light Mode */
@@ -224,9 +224,9 @@
       border-color: rgba(225, 29, 72, 0.36);
     }
     [data-theme="light"] .mini-badge {
-      background: rgba(2, 132, 199, 0.14);
+      background: rgba(116, 94, 74, 0.14);
       color: #0369a1;
-      border-color: rgba(2, 132, 199, 0.34);
+      border-color: rgba(116, 94, 74, 0.34);
     }
     [data-theme="light"] .mini-badge.borrow {
       background: rgba(217, 119, 6, 0.15);
@@ -242,11 +242,11 @@
     [data-theme="light"] .pill.Income { background: rgba(5, 150, 105, 0.14); color: #065f46; border-color: rgba(5, 150, 105, 0.34); }
     [data-theme="light"] .pill.Expense { background: rgba(225, 29, 72, 0.14); color: #9f1239; border-color: rgba(225, 29, 72, 0.34); }
     [data-theme="light"] .pill.Saving { background: rgba(109, 40, 217, 0.14); color: #5b21b6; border-color: rgba(109, 40, 217, 0.34); }
-    [data-theme="light"] .pill.Pool { background: rgba(2, 132, 199, 0.14); color: #0369a1; border-color: rgba(2, 132, 199, 0.34); }
+    [data-theme="light"] .pill.Pool { background: rgba(116, 94, 74, 0.14); color: #0369a1; border-color: rgba(116, 94, 74, 0.34); }
 
     [data-theme="light"] .chart-canvas-wrap {
       background: linear-gradient(180deg, rgba(240, 249, 255, 0.72) 0%, rgba(255, 255, 255, 0.85) 100%);
-      border-color: rgba(2, 132, 199, 0.16);
+      border-color: rgba(116, 94, 74, 0.16);
       box-shadow: inset 0 1px 0 #ffffff;
     }
 
@@ -267,7 +267,7 @@
     [data-theme="light"] tbody tr:hover,
     [data-theme="light"] tbody tr.is-editing-row,
     [data-theme="light"] tr.is-dirty-pool {
-      background: rgba(2, 132, 199, 0.07);
+      background: rgba(116, 94, 74, 0.07);
     }
     [data-theme="light"] .bar-track {
       background: rgba(203, 213, 225, 0.65);
@@ -378,7 +378,7 @@
       pointer-events: none;
       background-image:
         radial-gradient(circle at 26% 62%, rgba(16, 185, 129, 0.14), transparent 42%),
-        radial-gradient(circle at 76% 68%, rgba(34, 211, 238, 0.14), transparent 44%),
+        radial-gradient(circle at 76% 68%, rgba(201, 183, 163, 0.14), transparent 44%),
         radial-gradient(circle at 56% 32%, var(--bg-glow-4), transparent 48%);
     }
 
@@ -400,7 +400,7 @@
       background: linear-gradient(180deg, rgba(12, 22, 42, 0.82) 0%, rgba(8, 15, 29, 0.86) 100%);
       backdrop-filter: blur(22px) saturate(165%);
       -webkit-backdrop-filter: blur(22px) saturate(165%);
-      border: 1px solid rgba(56, 189, 248, 0.20);
+      border: 1px solid rgba(174, 152, 130, 0.20);
       border-radius: 16px;
       padding: 14px;
       box-shadow: var(--shadow);
@@ -429,11 +429,11 @@
       font-size: 13.5px;
     }
     .sidebar-nav button.active {
-      background: linear-gradient(90deg, rgba(6, 182, 212, 0.26) 0%, rgba(16, 185, 129, 0.22) 100%);
+      background: linear-gradient(90deg, rgba(163, 143, 124, 0.26) 0%, rgba(16, 185, 129, 0.22) 100%);
       color: #e0f2fe;
-      border-color: rgba(34, 211, 238, 0.58);
+      border-color: rgba(201, 183, 163, 0.58);
       text-shadow: none;
-      box-shadow: 0 0 18px rgba(34, 211, 238, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+      box-shadow: 0 0 18px rgba(201, 183, 163, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.24);
     }
     .sidebar-footer {
       border-top: 1px solid var(--border-soft);
@@ -453,7 +453,7 @@
       background: linear-gradient(180deg, rgba(13, 24, 46, 0.86) 0%, rgba(8, 16, 32, 0.82) 100%);
       backdrop-filter: blur(22px) saturate(165%);
       -webkit-backdrop-filter: blur(22px) saturate(165%);
-      border: 1px solid rgba(56, 189, 248, 0.24);
+      border: 1px solid rgba(174, 152, 130, 0.24);
       border-radius: 16px;
       padding: 12px 18px;
       box-shadow: var(--shadow);
@@ -466,7 +466,7 @@
       position: absolute;
       inset: 0 0 auto 0;
       height: 1px;
-      background: linear-gradient(90deg, transparent, rgba(34, 211, 238, 0.65), rgba(52, 211, 153, 0.55), transparent);
+      background: linear-gradient(90deg, transparent, rgba(201, 183, 163, 0.65), rgba(52, 211, 153, 0.55), transparent);
       pointer-events: none;
     }
     .brand { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1 1 240px; }
@@ -476,9 +476,9 @@
       justify-content: center;
       padding: 6px 12px;
       border-radius: 12px;
-      background: linear-gradient(145deg, rgba(34, 211, 238, 0.22), rgba(16, 185, 129, 0.18));
-      border: 1px solid rgba(34, 211, 238, 0.42);
-      box-shadow: 0 6px 18px rgba(6, 182, 212, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+      background: linear-gradient(145deg, rgba(201, 183, 163, 0.22), rgba(16, 185, 129, 0.18));
+      border: 1px solid rgba(201, 183, 163, 0.42);
+      box-shadow: 0 6px 18px rgba(163, 143, 124, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.35);
       flex-shrink: 0;
     }
     .brand-logo-box img {
@@ -538,7 +538,7 @@ input[type="date"]::-webkit-date-and-time-value {
     .grid-4 > div, .grid-2 > div, .pool-grid > div { min-width: 0; max-width: 100%; }
     input:focus, select:focus {
       border-color: var(--aqua);
-      box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.22);
+      box-shadow: 0 0 0 3px rgba(201, 183, 163, 0.22);
     }
     .table-wrap {
   width: 100%;
@@ -563,7 +563,7 @@ input[type="date"]::-webkit-date-and-time-value {
   position: sticky;
   left: 0;
   z-index: 2;
-  background: #0b1b31;
+  background: var(--surface-solid);
   box-shadow: 2px 0 5px rgba(2, 8, 20, 0.28);
 }
 .table-wrap table thead th:first-child { z-index: 4; }
@@ -572,7 +572,7 @@ input[type="date"]::-webkit-date-and-time-value {
   position: sticky;
   left: 34px;
   z-index: 2;
-  background: #0b1b31;
+  background: var(--surface-solid);
   box-shadow: 2px 0 5px rgba(2, 8, 20, 0.22);
 }
 .tx-table th:nth-child(3),
@@ -580,7 +580,7 @@ input[type="date"]::-webkit-date-and-time-value {
   position: sticky;
   left: 126px;
   z-index: 2;
-  background: #0b1b31;
+  background: var(--surface-solid);
   box-shadow: 2px 0 5px rgba(2, 8, 20, 0.22);
 }
 .tx-table thead th:nth-child(2) { z-index: 4; }
@@ -628,8 +628,8 @@ input[type="date"]::-webkit-date-and-time-value {
       transition: transform 0.13s ease, border-color 0.2s ease, box-shadow 0.2s ease, filter 0.15s ease;
     }
     button:hover:not(:disabled) {
-      border-color: rgba(34, 211, 238, 0.72);
-      box-shadow: 0 10px 24px rgba(34, 211, 238, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.32);
+      border-color: rgba(201, 183, 163, 0.72);
+      box-shadow: 0 10px 24px rgba(201, 183, 163, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.32);
       filter: brightness(1.06);
     }
     button:active:not(:disabled) { transform: scale(0.97); }
@@ -693,7 +693,7 @@ input[type="date"]::-webkit-date-and-time-value {
       padding: 4px;
       border-radius: 12px;
       background: rgba(15, 23, 42, 0.76);
-      border: 1px solid rgba(56, 189, 248, 0.26);
+      border: 1px solid rgba(174, 152, 130, 0.26);
       gap: 4px;
       flex-shrink: 0;
       box-shadow: inset 0 1px 2px rgba(2, 6, 16, 0.45);
@@ -714,10 +714,10 @@ input[type="date"]::-webkit-date-and-time-value {
       min-width: 0;
     }
     .slicer-btn.active {
-      background: linear-gradient(135deg, rgba(6, 182, 212, 0.34), rgba(16, 185, 129, 0.30));
+      background: linear-gradient(135deg, rgba(163, 143, 124, 0.34), rgba(16, 185, 129, 0.30));
       color: #e0f2fe;
-      border-color: rgba(34, 211, 238, 0.58);
-      box-shadow: 0 2px 8px rgba(6, 182, 212, 0.22);
+      border-color: rgba(201, 183, 163, 0.58);
+      box-shadow: 0 2px 8px rgba(163, 143, 124, 0.22);
     }
 
     .auth-wrap { max-width: 440px; margin: 36px auto; }
@@ -764,7 +764,7 @@ input[type="date"]::-webkit-date-and-time-value {
     }
     .launcher-card:hover {
       transform: translateY(-3px);
-      border-color: rgba(34, 211, 238, 0.65);
+      border-color: rgba(201, 183, 163, 0.65);
     }
     .launcher-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
     .launcher-icon {
@@ -775,8 +775,8 @@ input[type="date"]::-webkit-date-and-time-value {
       align-items: center;
       justify-content: center;
       font-size: 18px;
-      background: rgba(34, 211, 238, 0.14);
-      border: 1px solid rgba(34, 211, 238, 0.36);
+      background: rgba(201, 183, 163, 0.14);
+      border: 1px solid rgba(201, 183, 163, 0.36);
     }
     .launcher-title { font-size: 16px; font-weight: 800; margin: 12px 0 4px; }
     .launcher-desc { font-size: 12px; color: var(--muted); margin: 0; line-height: 1.45; }
@@ -946,11 +946,11 @@ input[type="date"]::-webkit-date-and-time-value {
       margin: -2px 0 16px;
     }
     .currency-summary-card {
-      border: 1px solid rgba(56, 189, 248, 0.24);
+      border: 1px solid rgba(174, 152, 130, 0.24);
       border-radius: 14px;
       padding: 13px 15px;
       background: linear-gradient(155deg, rgba(16, 29, 54, 0.72), rgba(9, 17, 34, 0.82));
-      box-shadow: 0 8px 20px rgba(2, 8, 20, 0.24), inset 0 1px 0 rgba(255,255,255,0.12);
+      box-shadow: 0 8px 20px rgba(2, 8, 20, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.12);
     }
     .currency-summary-card h3 { margin: 0 0 10px; font-size: 14px; }
     .currency-summary-lines { display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px 12px; font-size: 12px; }
@@ -958,7 +958,7 @@ input[type="date"]::-webkit-date-and-time-value {
     .currency-summary-lines strong { font-size: 13px; }
     [data-theme="light"] .currency-summary-card {
       background: linear-gradient(155deg, rgba(240, 249, 255, 0.98), rgba(255, 255, 255, 0.98));
-      border-color: rgba(2, 132, 199, 0.22);
+      border-color: rgba(116, 94, 74, 0.22);
     }
     .val.inc { color: var(--income); }
     .val.exp { color: var(--expense); }
@@ -985,7 +985,7 @@ input[type="date"]::-webkit-date-and-time-value {
     }
     .pool-card:hover {
       transform: translateY(-2px);
-      border-color: rgba(34, 211, 238, 0.62);
+      border-color: rgba(201, 183, 163, 0.62);
     }
     .pool-header {
       display: flex;
@@ -1054,9 +1054,9 @@ input[type="date"]::-webkit-date-and-time-value {
       padding: 1px 6px;
       border-radius: 6px;
       font-weight: 700;
-      background: rgba(34, 211, 238, 0.16);
+      background: rgba(201, 183, 163, 0.16);
       color: var(--aqua);
-      border: 1px solid rgba(34, 211, 238, 0.34);
+      border: 1px solid rgba(201, 183, 163, 0.34);
     }
     .mini-badge.borrow {
       background: rgba(250, 204, 21, 0.16);
@@ -1076,7 +1076,7 @@ input[type="date"]::-webkit-date-and-time-value {
       height: 11px;
       border-radius: 999px;
       background: rgba(15, 23, 42, 0.58);
-      border: 1px solid rgba(56, 189, 248, 0.22);
+      border: 1px solid rgba(174, 152, 130, 0.22);
       box-shadow: inset 0 2px 4px rgba(2, 6, 16, 0.65);
       overflow: hidden;
       padding: 1px;
@@ -1085,8 +1085,8 @@ input[type="date"]::-webkit-date-and-time-value {
       position: relative;
       height: 100%;
       border-radius: 999px;
-      background: linear-gradient(180deg, rgba(165, 243, 252, 0.92) 0%, rgba(34, 211, 238, 0.78) 48%, rgba(6, 182, 212, 0.92) 100%);
-      box-shadow: 0 0 10px rgba(34, 211, 238, 0.42), inset 0 1px 1px rgba(255, 255, 255, 0.72);
+      background: linear-gradient(180deg, rgba(165, 243, 252, 0.92) 0%, rgba(201, 183, 163, 0.78) 48%, rgba(163, 143, 124, 0.92) 100%);
+      box-shadow: 0 0 10px rgba(201, 183, 163, 0.42), inset 0 1px 1px rgba(255, 255, 255, 0.72);
       transition: width 0.35s ease;
     }
     .bar-fill.inc {
@@ -1113,7 +1113,7 @@ input[type="date"]::-webkit-date-and-time-value {
       padding: 8px 8px 4px;
       border-radius: 14px;
       background: linear-gradient(180deg, rgba(8, 22, 42, 0.44) 0%, rgba(4, 12, 26, 0.56) 100%);
-      border: 1px solid rgba(56, 189, 248, 0.16);
+      border: 1px solid rgba(174, 152, 130, 0.16);
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
     }
     .chart-canvas-wrap canvas { cursor: pointer; }
@@ -1141,7 +1141,7 @@ input[type="date"]::-webkit-date-and-time-value {
       font-weight: 700;
       font-size: 11px;
       cursor: pointer;
-      border: 1px solid rgba(56, 189, 248, 0.28);
+      border: 1px solid rgba(174, 152, 130, 0.28);
       background: rgba(15, 23, 42, 0.62);
       color: var(--text);
       transition: transform 0.12s ease, border-color 0.15s ease;
@@ -1186,7 +1186,7 @@ input[type="date"]::-webkit-date-and-time-value {
     }
 
     .drilldown-card {
-      border: 1px solid rgba(34, 211, 238, 0.55);
+      border: 1px solid rgba(201, 183, 163, 0.55);
       background: linear-gradient(155deg, rgba(16, 29, 54, 0.88), rgba(9, 17, 34, 0.92));
     }
 
@@ -1213,12 +1213,12 @@ input[type="date"]::-webkit-date-and-time-value {
     .pool-amt-input { width: 112px; min-width: 84px; padding: 5px 8px; height: 32px; font-size: 13px; }
     .pool-mgr-table { table-layout: fixed; width: 100%; min-width: 960px; }
     .pool-mgr-table tr { height: 56px; }
-    .pool-mgr-table tr.is-dirty-pool { background: rgba(34, 211, 238, 0.12); }
+    .pool-mgr-table tr.is-dirty-pool { background: rgba(201, 183, 163, 0.12); }
     .tx-table { table-layout: fixed; width: 100%; min-width: 1180px; }
     .tx-table th, .tx-table td { overflow: hidden; text-overflow: ellipsis; }
     .tx-table td.tx-edit-cell { padding: 4px 5px; overflow: visible; }
     .tx-table tr { height: 52px; }
-    .tx-table tr.is-editing-row { background: rgba(34, 211, 238, 0.12); }
+    .tx-table tr.is-editing-row { background: rgba(201, 183, 163, 0.12); }
     .inline-tx-input {
       display: block;
       width: 100%;
@@ -1242,7 +1242,7 @@ input[type="date"]::-webkit-date-and-time-value {
     .pill.Income { background: rgba(16, 185, 129, 0.18); color: var(--income); border: 1px solid rgba(16, 185, 129, 0.34); }
     .pill.Expense { background: rgba(244, 63, 94, 0.18); color: var(--expense); border: 1px solid rgba(244, 63, 94, 0.34); }
     .pill.Saving { background: rgba(168, 85, 247, 0.18); color: var(--saving); border: 1px solid rgba(168, 85, 247, 0.34); }
-    .pill.Pool { background: rgba(34, 211, 238, 0.18); color: var(--aqua); border: 1px solid rgba(34, 211, 238, 0.38); }
+    .pill.Pool { background: rgba(201, 183, 163, 0.18); color: var(--aqua); border: 1px solid rgba(201, 183, 163, 0.38); }
 
     .row-actions { display: flex; gap: 6px; flex-wrap: nowrap; }
     .muted { color: var(--muted); font-size: 12px; }
@@ -1557,7 +1557,7 @@ input[type="date"]::-webkit-date-and-time-value {
       transition: transform 0.16s ease, border-color 0.18s ease, box-shadow 0.18s ease;
     }
     .chart-inspect-card:hover {
-      border-color: rgba(56, 189, 248, 0.48);
+      border-color: rgba(174, 152, 130, 0.48);
     }
     .chart-expand-badge {
       display: inline-flex;
@@ -1567,15 +1567,15 @@ input[type="date"]::-webkit-date-and-time-value {
       font-weight: 600;
       padding: 3px 9px;
       border-radius: 999px;
-      background: rgba(56, 189, 248, 0.14);
-      border: 1px solid rgba(56, 189, 248, 0.30);
+      background: rgba(174, 152, 130, 0.14);
+      border: 1px solid rgba(174, 152, 130, 0.30);
       color: var(--accent, #38bdf8);
       cursor: pointer;
       user-select: none;
       white-space: nowrap;
     }
     .chart-expand-badge:hover {
-      background: rgba(56, 189, 248, 0.24);
+      background: rgba(174, 152, 130, 0.24);
     }
     #chartInspectorBackdrop {
       z-index: 1250;
@@ -1655,12 +1655,12 @@ input[type="date"]::-webkit-date-and-time-value {
       transition: transform 0.14s ease, border-color 0.16s ease, background 0.16s ease;
     }
     .ci-data-item:hover {
-      border-color: rgba(56, 189, 248, 0.45);
+      border-color: rgba(174, 152, 130, 0.45);
     }
     .ci-data-item.active {
       border-color: #38bdf8;
-      background: rgba(56, 189, 248, 0.16);
-      box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.35);
+      background: rgba(174, 152, 130, 0.16);
+      box-shadow: 0 0 0 1px rgba(174, 152, 130, 0.35);
     }
     .ci-item-left {
       display: flex;
@@ -1744,16 +1744,16 @@ input[type="date"]::-webkit-date-and-time-value {
     }
     .kpi[data-inline-card]:hover {
       transform: translateY(-2px);
-      border-color: rgba(34, 211, 238, 0.72);
+      border-color: rgba(201, 183, 163, 0.72);
     }
     .kpi.is-expanded,
     .pool-card.is-expanded {
       border-color: var(--aqua) !important;
-      box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.28), 0 12px 28px rgba(2, 8, 20, 0.48) !important;
+      box-shadow: 0 0 0 2px rgba(201, 183, 163, 0.28), 0 12px 28px rgba(2, 8, 20, 0.48) !important;
     }
     .is-drill-active {
       border-color: var(--aqua) !important;
-      box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.34), 0 14px 32px rgba(2, 8, 20, 0.55) !important;
+      box-shadow: 0 0 0 2px rgba(201, 183, 163, 0.34), 0 14px 32px rgba(2, 8, 20, 0.55) !important;
       filter: none !important;
       opacity: 1 !important;
       transform: translateY(-2px);
@@ -1786,7 +1786,7 @@ input[type="date"]::-webkit-date-and-time-value {
       width: 100%;
       overflow-x: clip;
       background: linear-gradient(165deg, rgba(13, 25, 48, 0.96) 0%, rgba(7, 15, 30, 0.98) 100%);
-      border: 1px solid rgba(34, 211, 238, 0.58);
+      border: 1px solid rgba(201, 183, 163, 0.58);
       border-radius: 14px;
       padding: 14px 16px;
       margin-top: 2px;
@@ -1800,7 +1800,7 @@ input[type="date"]::-webkit-date-and-time-value {
     }
     [data-theme="light"] .inline-card-panel {
       background: #ffffff;
-      border-color: rgba(2, 132, 199, 0.48);
+      border-color: rgba(116, 94, 74, 0.48);
       color: #0f172a;
       box-shadow: 0 10px 24px rgba(15, 23, 42, 0.12);
     }
@@ -1818,25 +1818,25 @@ input[type="date"]::-webkit-date-and-time-value {
       scroll-margin-top: 96px;
     }
     .cat-map-row:hover {
-      background: rgba(34, 211, 238, 0.09);
+      background: rgba(201, 183, 163, 0.09);
     }
     [data-theme="light"] .cat-map-row:hover {
-      background: rgba(2, 132, 199, 0.08);
+      background: rgba(116, 94, 74, 0.08);
     }
     .cat-map-row.is-cat-open {
-      background: rgba(34, 211, 238, 0.14);
+      background: rgba(201, 183, 163, 0.14);
     }
     [data-theme="light"] .cat-map-row.is-cat-open {
-      background: rgba(2, 132, 199, 0.12);
+      background: rgba(116, 94, 74, 0.12);
     }
     .cat-nested-row > td {
       padding: 8px 12px 12px 24px !important;
       background: rgba(6, 12, 26, 0.72);
-      border-bottom: 1px solid rgba(34, 211, 238, 0.35);
+      border-bottom: 1px solid rgba(201, 183, 163, 0.35);
     }
     [data-theme="light"] .cat-nested-row > td {
       background: #f8fafc;
-      border-bottom: 1px solid rgba(2, 132, 199, 0.25);
+      border-bottom: 1px solid rgba(116, 94, 74, 0.25);
     }
     .cat-nested-box {
       border-left: 3px solid var(--aqua);
@@ -1866,9 +1866,10 @@ input[type="date"]::-webkit-date-and-time-value {
     }
 
   </style>
-  <link rel="stylesheet" href="./refinements.css" />
+  <link rel="stylesheet" href="./refinements.css?v=montserrat-glass-3" />
 </head>
 <body>
+  <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden"><defs><symbol id="atelier-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></symbol><symbol id="atelier-dashboard" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></symbol><symbol id="atelier-transactions" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-2M8 12h8M8 16h5m1-13 7 7m0-7-7 7"/></symbol><symbol id="atelier-workspace" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></symbol><symbol id="atelier-wallet" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 8V6a2 2 0 0 0-2-2H6a3 3 0 0 0 0 6h14v10H6a3 3 0 0 1-3-3V7m17 5h-5v5h5m-3-2.5h.01"/></symbol><symbol id="atelier-admin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 8 3v6c0 4-4 7-8 9-4-2-8-5-8-9V6zM9 12l2 2 4-4"/></symbol><symbol id="atelier-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></symbol><symbol id="atelier-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></symbol><symbol id="atelier-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 13A9 9 0 0 1 11 3.2 9 9 0 1 0 20.8 13z"/></symbol><symbol id="atelier-volume" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m11 5-6 4H2v6h3l6 4zM15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></symbol><symbol id="atelier-mute" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m11 5-6 4H2v6h3l6 4zM16 9l6 6m0-6-6 6"/></symbol><symbol id="atelier-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 3v6h-6M3 21v-6h6M3.5 9a9 9 0 0 1 15-5L21 9M3 15l2.5 5a9 9 0 0 0 15-5"/></symbol><symbol id="atelier-logout" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H4v14h5m5-14 7 7-7 7m-6-7h13"/></symbol><symbol id="atelier-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol></defs></svg>
   <div class="container">
     <header class="topbar">
       <div class="brand">
@@ -1878,24 +1879,31 @@ input[type="date"]::-webkit-date-and-time-value {
           <span class="brand-fallback">sayin</span>
         </div>
         <div>
-          <h1>Sayin စာရင်း</h1>
-          <p id="userSubtitle">Budget Pool & Expense Telemetry Portal</p>
+          <h1>မိသားစု ငွေစာရင်း</h1>
+          <p id="userSubtitle">A calmer way to manage your money</p>
         </div>
       </div>
 
+      <div class="atelier-header-end">
+        <span class="atelier-period-caption" id="atelierPeriodCaption"></span>
+          <button type="button" id="themeToggleBtn" class="atelier-icon-control" aria-label="Switch to light mode"><svg class="atelier-nav-icon" width="20" height="20" aria-hidden="true"><use href="#atelier-sun"></use></svg><span>Light mode</span></button>
+        <details class="atelier-settings" id="atelierControls">
+          <summary aria-label="Workspace, month and preferences" title="Workspace, month and preferences"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="var(--surface-solid)"/><circle cx="15" cy="12" r="2" fill="var(--surface-solid)"/><circle cx="9" cy="18" r="2" fill="var(--surface-solid)"/></svg></summary>
+          <div class="atelier-settings-panel">
       <div class="topbar-actions">
-        <div id="wsSelectorWrap" class="hidden">
-          <select id="workspaceSelect" title="Workspace"></select>
-        </div>
+
         <div id="monthWrap" class="hidden">
           <input type="month" id="monthFilter" />
         </div>
+        <div class="atelier-mobile-admin nav-tabs" aria-label="Administration"><button type="button" class="hidden" data-tab="admin"><svg class="atelier-nav-icon" width="20" height="20" aria-hidden="true"><use href="#atelier-admin"></use></svg><span>Admin</span></button></div>
         <div class="topbar-btn-row">
-          <button type="button" id="soundToggleBtn" title="Toggle UI Sound Effects">🔊 Sound: On</button>
-          <button type="button" id="globalRefreshBtn" class="hidden" title="Reload fresh data from server">↻ Refresh</button>
-          <button type="button" id="themeToggleBtn">◐ Theme</button>
-          <button type="button" id="logoutBtn" class="danger hidden">Logout</button>
+          <button type="button" id="soundToggleBtn" class="atelier-icon-control" title="Turn interface sound on" aria-pressed="false"><svg class="atelier-nav-icon" width="20" height="20" aria-hidden="true"><use href="#atelier-mute"></use></svg><span>Sound off</span></button>
+          <button type="button" id="globalRefreshBtn" class="hidden" title="Reload fresh data from server"><svg class="atelier-nav-icon" width="20" height="20" aria-hidden="true"><use href="#atelier-refresh"></use></svg><span>Refresh</span></button>
+          <button type="button" id="logoutBtn" class="danger hidden"><svg class="atelier-nav-icon" width="20" height="20" aria-hidden="true"><use href="#atelier-logout"></use></svg><span>Logout</span></button>
         </div>
+      </div>
+          </div>
+        </details>
       </div>
     </header>
 
@@ -1904,10 +1912,10 @@ input[type="date"]::-webkit-date-and-time-value {
       <div class="card">
         <div class="auth-logo-header">
           <div class="brand-logo-box">
-            <img src="./sayin-logo-cropped-transparent.png" alt="Sayin Logo"
-                 onerror="this.style.display='none'; this.nextElementSibling.style.display='inline';" />
-            <span class="brand-fallback">sayin</span>
-          </div>
+          <img src="./sayin-logo-cropped-transparent.png" alt="Sayin Logo"
+               onerror="this.style.display='none'; this.nextElementSibling.style.display='inline';" />
+          <span class="brand-fallback">sayin</span>
+        </div>
         </div>
         <h2 style="text-align:center;">Sayin Sign In</h2>
         <p class="muted" style="text-align:center; margin-bottom: 16px;">
@@ -1992,19 +2000,21 @@ input[type="date"]::-webkit-date-and-time-value {
 
     <!-- Main App Section with Left Glass Sidebar Shell -->
     <main id="appSection" class="hidden" style="max-width: 100%; overflow-x: clip;">
+      <nav class="atelier-mobile-nav nav-tabs" aria-label="Mobile navigation"><button type="button" data-tab="home" class="active" aria-current="page"><svg class="atelier-nav-icon" width="20" height="20" aria-hidden="true"><use href="#atelier-home"></use></svg><span class="atelier-nav-label">Home</span></button><button type="button" data-tab="dashboard"><svg class="atelier-nav-icon" width="20" height="20" aria-hidden="true"><use href="#atelier-dashboard"></use></svg><span class="atelier-nav-label">Dashboard</span></button><button type="button" data-tab="workspace"><svg class="atelier-nav-icon" width="20" height="20" aria-hidden="true"><use href="#atelier-workspace"></use></svg><span class="atelier-nav-label">Pools</span></button><button type="button" data-tab="wallet"><svg class="atelier-nav-icon" width="20" height="20" aria-hidden="true"><use href="#atelier-wallet"></use></svg><span class="atelier-nav-label">Wallets</span></button></nav><button type="button" class="atelier-mobile-add primary" id="mobileQuickAddTxBtn" aria-label="Add transaction" title="Add transaction"><svg class="atelier-nav-icon" width="20" height="20" aria-hidden="true"><use href="#atelier-plus"></use></svg></button>
       <div class="app-shell">
         <aside class="sidebar" aria-label="Portal Navigation">
-          <div class="sidebar-label">Navigation</div>
+          <div class="atelier-sidebar-brand"><p class="atelier-sidebar-caption">Your family space</p></div>
+          <div class="sidebar-label">Overview</div>
           <nav class="sidebar-nav nav-tabs" aria-label="Primary Sections">
-            <button type="button" data-tab="home" class="active">⌂ Home</button>
-            <button type="button" data-tab="dashboard">📊 Dashboard</button>
-            <button type="button" data-tab="transactions">💳 Transaction</button>
-            <button type="button" data-tab="workspace">💧 Pool Management</button>
-            <button type="button" data-tab="wallet">👛 Wallets</button>
-            <button type="button" data-tab="admin" class="hidden">⚙ Admin</button>
+            <button type="button" data-tab="home" class="active" aria-current="page"><svg class="atelier-nav-icon" width="20" height="20" aria-hidden="true"><use href="#atelier-home"></use></svg><span class="atelier-nav-label">Home</span></button>
+            <button type="button" data-tab="dashboard"><svg class="atelier-nav-icon" width="20" height="20" aria-hidden="true"><use href="#atelier-dashboard"></use></svg><span class="atelier-nav-label">Dashboard</span></button>
+            <button type="button" data-tab="transactions"><svg class="atelier-nav-icon" width="20" height="20" aria-hidden="true"><use href="#atelier-transactions"></use></svg><span class="atelier-nav-label">Transactions</span></button>
+            <button type="button" data-tab="workspace"><svg class="atelier-nav-icon" width="20" height="20" aria-hidden="true"><use href="#atelier-workspace"></use></svg><span class="atelier-nav-label">Pools</span></button>
+            <button type="button" data-tab="wallet"><svg class="atelier-nav-icon" width="20" height="20" aria-hidden="true"><use href="#atelier-wallet"></use></svg><span class="atelier-nav-label">Wallets</span></button>
+            <button type="button" data-tab="admin" class="hidden"><svg class="atelier-nav-icon" width="20" height="20" aria-hidden="true"><use href="#atelier-admin"></use></svg><span class="atelier-nav-label">Admin</span></button>
           </nav>
           <div class="sidebar-footer">
-            <button type="button" class="primary" id="topbarQuickAddTxBtn" style="width: 100%;">+ Add Transaction</button>
+            <button type="button" class="primary" id="topbarQuickAddTxBtn" style="width: 100%;"><svg class="atelier-nav-icon" width="20" height="20" aria-hidden="true"><use href="#atelier-plus"></use></svg><span>Add transaction</span></button>
           </div>
         </aside>
 
@@ -2013,7 +2023,7 @@ input[type="date"]::-webkit-date-and-time-value {
           <section id="tab-wallet" class="hidden">
             <div class="card">
               <div class="dash-header-bar" style="align-items:center; margin-bottom:12px;">
-                <div class="dash-title-zone"><h2>Wallets & Reconciliation</h2><p class="muted">လက်တွေ့ Cash၊ Bank နှင့် e-wallet balance များကို Income/Pool စာရင်းနှင့် သီးခြားစီ ထိန်းသိမ်းစစ်ဆေးရန်။</p></div>
+                <div class="dash-title-zone"><p class="atelier-eyebrow">A CLEARER PICTURE</p><h2>Wallets & Reconciliation</h2><p class="muted">လက်တွေ့ Cash၊ Bank နှင့် e-wallet balance များကို Income/Pool စာရင်းနှင့် သီးခြားစီ ထိန်းသိမ်းစစ်ဆေးရန်။</p></div>
                 <button type="button" class="small" id="walletRefreshBtn">Refresh</button>
               </div>
               <div class="kpi-grid" id="walletTotals"></div>
@@ -2022,7 +2032,7 @@ input[type="date"]::-webkit-date-and-time-value {
               <div id="walletEmpty" class="muted hidden" style="padding:14px 0;">Wallet account မရှိသေးပါ။ အောက်ပါ form မှ account အသစ်ထည့်ပါ။</div>
             </div>
             <div class="card">
-              <h3>Add Wallet / Account</h3>
+              <h3>Add a wallet</h3>
               <form id="walletCreateForm" class="grid-4">
                 <div><label for="walletName">Account name</label><input id="walletName" required maxlength="80" placeholder="e.g. Household Cash" /></div>
                 <div><label for="walletType">Type</label><select id="walletType"><option>Cash</option><option>Bank</option><option>KBZPay</option><option>WavePay</option><option>AYA Pay</option><option>Other</option></select></div>
@@ -2060,67 +2070,8 @@ input[type="date"]::-webkit-date-and-time-value {
 
           <!-- Homepage Hub Tab -->
           <section id="tab-home">
-            <div class="card home-hero">
-              <div>
-                <h2 id="homeWelcomeHeading">Welcome to Sayin</h2>
-                <p id="homeContextSub">လိုချင်တဲ့ ကဏ္ဍကို တစ်ချက်နှိပ်ပြီး သီးသန့် ရှင်းရှင်းလင်းလင်း ကြည့်ရှုစီမံပါ။</p>
-              </div>
-              <div class="inline-form">
-                <button type="button" class="primary" id="homeAddTxBtn">+ Add Transaction</button>
-              </div>
-            </div>
-
-            <div class="home-launcher-grid">
-              <button type="button" class="launcher-card" data-jump-tab="dashboard">
-                <div>
-                  <div class="launcher-top">
-                    <span class="launcher-icon">📊</span>
-                    <span class="pill Income">Analytics</span>
-                  </div>
-                  <h3 class="launcher-title">Dashboard</h3>
-                  <p class="launcher-desc">ဝင်ငွေ၊ အသုံးစရိတ်၊ Pool လက်ကျန်နဲ့ 6-Month / Yearly chart များကို ကြည့်ရန်။</p>
-                </div>
-                <div class="launcher-meta" id="homeMetaDashboard">Open Dashboard →</div>
-              </button>
-
-              <button type="button" class="launcher-card" data-jump-tab="transactions">
-                <div>
-                  <div class="launcher-top">
-                    <span class="launcher-icon">💳</span>
-                    <span class="pill Pool">Records</span>
-                  </div>
-                  <h3 class="launcher-title">Transaction</h3>
-                  <p class="launcher-desc">စာရင်းမှတ်တမ်းများ ရှာဖွေရန်၊ ပြင်ရန်၊ ဖျက်ရန် သို့မဟုတ် Userform ဖြင့် စာရင်းသစ်ထည့်ရန်။</p>
-                </div>
-                <div class="launcher-meta" id="homeMetaTx">Open Transactions →</div>
-              </button>
-
-              <button type="button" class="launcher-card" data-jump-tab="workspace">
-                <div>
-                  <div class="launcher-top">
-                    <span class="launcher-icon">💧</span>
-                    <span class="pill Saving">Budgets</span>
-                  </div>
-                  <h3 class="launcher-title">Pool Management</h3>
-                  <p class="launcher-desc">Monthly Budget Pool များ ညှိနှိုင်းရန်၊ Borrow/Transfer လုပ်ရန်နှင့် လကုန် Rollover လုပ်ရန်။</p>
-                </div>
-                <div class="launcher-meta" id="homeMetaPools">Manage Pools →</div>
-              </button>
-
-              <button type="button" class="launcher-card hidden" id="homeAdminCard" data-jump-tab="admin">
-                <div>
-                  <div class="launcher-top">
-                    <span class="launcher-icon">⚙</span>
-                    <span class="pill Pool">Console</span>
-                  </div>
-                  <h3 class="launcher-title">Admin</h3>
-                  <p class="launcher-desc">Users၊ Workspaces၊ CSV Import နဲ့ System-wide transactions များကို စီမံရန်။</p>
-                </div>
-                <div class="launcher-meta">Open Admin Console →</div>
-              </button>
-            </div>
-
-            <div class="kpi-grid">
+            <div class="home-overview-heading"><h2 id="homeWelcomeHeading">Overview</h2><span id="homePeriodLabel"></span></div>
+            <div class="kpi-grid home-kpi-grid">
               <div class="kpi inc-border">
                 <div class="kpi-head-row">
                   <div class="label" id="homeKpiIncomeLbl">Income (Month)</div>
@@ -2150,10 +2101,73 @@ input[type="date"]::-webkit-date-and-time-value {
                 <div class="val" id="homeKpiNet">0</div>
               </div>
             </div>
+
+
+            <div class="card home-workspace-card"><label for="workspaceSelect">Workspace</label>
+        <div id="wsSelectorWrap" class="hidden">
+          <select id="workspaceSelect" title="Workspace"></select>
+        </div>
+              <p class="muted" id="homeContextSub"></p>
+            </div>
+            <div class="hidden" aria-hidden="true"><button type="button" id="homeAddTxBtn">Add transaction</button>
+            <div class="home-launcher-grid">
+              <button type="button" class="launcher-card" data-jump-tab="dashboard">
+                <div>
+                  <div class="launcher-top">
+                    <span class="launcher-icon"><svg class="atelier-nav-icon" width="20" height="20" aria-hidden="true"><use href="#atelier-dashboard"></use></svg></span>
+                    <span class="pill Income">Analytics</span>
+                  </div>
+                  <h3 class="launcher-title">Dashboard</h3>
+                  <p class="launcher-desc">ဝင်ငွေ၊ အသုံးစရိတ်၊ Pool လက်ကျန်နဲ့ 6-Month / Yearly chart များကို ကြည့်ရန်။</p>
+                </div>
+                <div class="launcher-meta" id="homeMetaDashboard">Open Dashboard →</div>
+              </button>
+
+              <button type="button" class="launcher-card" data-jump-tab="transactions">
+                <div>
+                  <div class="launcher-top">
+                    <span class="launcher-icon"><svg class="atelier-nav-icon" width="20" height="20" aria-hidden="true"><use href="#atelier-transactions"></use></svg></span>
+                    <span class="pill Pool">Records</span>
+                  </div>
+                  <h3 class="launcher-title">Transaction</h3>
+                  <p class="launcher-desc">စာရင်းမှတ်တမ်းများ ရှာဖွေရန်၊ ပြင်ရန်၊ ဖျက်ရန် သို့မဟုတ် Userform ဖြင့် စာရင်းသစ်ထည့်ရန်။</p>
+                </div>
+                <div class="launcher-meta" id="homeMetaTx">Open Transactions →</div>
+              </button>
+
+              <button type="button" class="launcher-card" data-jump-tab="workspace">
+                <div>
+                  <div class="launcher-top">
+                    <span class="launcher-icon"><svg class="atelier-nav-icon" width="20" height="20" aria-hidden="true"><use href="#atelier-workspace"></use></svg></span>
+                    <span class="pill Saving">Budgets</span>
+                  </div>
+                  <h3 class="launcher-title">Pool Management</h3>
+                  <p class="launcher-desc">Monthly Budget Pool များ ညှိနှိုင်းရန်၊ Borrow/Transfer လုပ်ရန်နှင့် လကုန် Rollover လုပ်ရန်။</p>
+                </div>
+                <div class="launcher-meta" id="homeMetaPools">Manage Pools →</div>
+              </button>
+
+              <button type="button" class="launcher-card hidden" id="homeAdminCard" data-jump-tab="admin">
+                <div>
+                  <div class="launcher-top">
+                    <span class="launcher-icon"><svg class="atelier-nav-icon" width="20" height="20" aria-hidden="true"><use href="#atelier-admin"></use></svg></span>
+                    <span class="pill Pool">Console</span>
+                  </div>
+                  <h3 class="launcher-title">Admin</h3>
+                  <p class="launcher-desc">Users၊ Workspaces၊ CSV Import နဲ့ System-wide transactions များကို စီမံရန်။</p>
+                </div>
+                <div class="launcher-meta">Open Admin Console →</div>
+              </button>
+            </div>
+
+
+
+            </div>
           </section>
 
           <!-- Power BI Style Dashboard Tab -->
           <section id="tab-dashboard" class="hidden">
+            <div class="dashboard-page-actions nav-tabs"><button type="button" data-tab="transactions" id="dashboardTransactionsBtn"><svg class="atelier-nav-icon" width="20" height="20" aria-hidden="true"><use href="#atelier-transactions"></use></svg><span>Transactions</span></button></div>
             <div class="print-header">
               <div>
                 <h2 style="margin: 0;" id="printTitle">Sayin Financial & Budget Pool Report</h2>
@@ -2396,6 +2410,7 @@ input[type="date"]::-webkit-date-and-time-value {
 
           <!-- Transactions Tab -->
           <section id="tab-transactions" class="hidden">
+            <div class="transactions-parent-actions nav-tabs"><button type="button" data-tab="dashboard" id="transactionsBackDashboardBtn">← Dashboard</button></div>
             <div class="card">
               <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px;">
                 <div>
@@ -3273,7 +3288,7 @@ input[type="date"]::-webkit-date-and-time-value {
       month: new Date().toISOString().slice(0, 7),
       anchorDate: new Date().toISOString().slice(0, 10),
       periodMode: VALID_PERIOD_MODES.includes(savedPeriodMode) ? savedPeriodMode : 'monthly',
-      soundEnabled: localStorage.getItem(STORAGE_KEYS.sound) !== 'off',
+      soundEnabled: localStorage.getItem(STORAGE_KEYS.sound) === 'on',
       settings: null,
       wallets: [],
       categories: [],
@@ -3666,7 +3681,11 @@ input[type="date"]::-webkit-date-and-time-value {
 
     function syncSoundButton() {
       const btn = $('soundToggleBtn');
-      if (btn) btn.textContent = state.soundEnabled ? '🔊 Sound: On' : '🔇 Sound: Off';
+      if (btn) {
+        btn.innerHTML = `<svg class="atelier-nav-icon" width="20" height="20" aria-hidden="true"><use href="#atelier-${state.soundEnabled ? 'volume' : 'mute'}"></use></svg><span>${state.soundEnabled ? 'Sound on' : 'Sound off'}</span>`;
+        btn.setAttribute('aria-pressed', String(state.soundEnabled));
+        btn.title = state.soundEnabled ? 'Mute interface sounds' : 'Enable interface sounds';
+      }
     }
 
     $('soundToggleBtn')?.addEventListener('click', () => {
@@ -3698,10 +3717,10 @@ input[type="date"]::-webkit-date-and-time-value {
     function isAnyAdmin() { return isGlobalAdmin() || Boolean(state.isAdmin); }
 
     function updateAdminTabVisibility() {
-      const adminBtn = document.querySelector('.nav-tabs button[data-tab="admin"]');
+      const adminButtons = document.querySelectorAll('.nav-tabs button[data-tab="admin"]');
       const homeAdminCard = $('homeAdminCard');
       const allowed = isAnyAdmin();
-      if (adminBtn) adminBtn.classList.toggle('hidden', !allowed);
+      adminButtons.forEach((button) => button.classList.toggle('hidden', !allowed));
       if (homeAdminCard) homeAdminCard.classList.toggle('hidden', !allowed);
       if (!allowed && !$('tab-admin')?.classList.contains('hidden')) activateTab('home', false);
     }
@@ -3724,8 +3743,19 @@ input[type="date"]::-webkit-date-and-time-value {
     }
 
     function applyTheme(theme) {
+      theme = theme === 'light' ? 'light' : 'dark';
       document.documentElement.setAttribute('data-theme', theme);
       localStorage.setItem(STORAGE_KEYS.theme, theme);
+      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'light' ? '#f7f3ed' : '#1a1818');
+      const themeButton = $('themeToggleBtn');
+      if (themeButton) {
+        themeButton.innerHTML = `<svg class="atelier-nav-icon" width="20" height="20" aria-hidden="true"><use href="#atelier-${theme === 'dark' ? 'sun' : 'moon'}"></use></svg><span>${theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>`;
+        themeButton.setAttribute('aria-label', `Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`);
+      }
+      if (window.Chart) {
+        Chart.defaults.color = theme === 'light' ? '#5f554d' : '#c9bfb4';
+        Chart.defaults.font.family = 'Montserrat, Noto Sans Myanmar, sans-serif';
+      }
       if (state.summary || state.pools.length || state.transactions.length) {
         renderHomeSummary();
         renderDashboard();
@@ -3951,6 +3981,7 @@ const apiCache = new Map();
     }
 
     function setAuthUi(loggedIn) {
+      document.body.classList.toggle('atelier-signed-in', loggedIn);
       $('authSection').classList.toggle('hidden', loggedIn);
       $('appSection').classList.toggle('hidden', !loggedIn);
       if (loggedIn) {
@@ -3962,8 +3993,8 @@ const apiCache = new Map();
       $('globalRefreshBtn')?.classList.toggle('hidden', !loggedIn);
       $('logoutBtn').classList.toggle('hidden', !loggedIn);
       $('userSubtitle').textContent = loggedIn && state.user
-        ? `${state.user.display_name} (${state.user.email})`
-        : 'Budget Pool & Expense Telemetry Portal';
+        ? `${state.user.display_name} · Family ledger`
+        : 'A calmer way to manage your money';
       updateAdminTabVisibility();
     }
 
@@ -4135,7 +4166,12 @@ const apiCache = new Map();
     async function activateTab(target, playSound = true) {
       if (target === 'admin' && !isAnyAdmin()) { toast('Admin access required', 'error'); return; }
       if (playSound) SoundFX.nav();
-      document.querySelectorAll('.nav-tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === target));
+      document.querySelectorAll('.nav-tabs button').forEach((b) => {
+        const selected = b.dataset.tab === target || (target === 'transactions' && b.dataset.tab === 'dashboard' && !!b.closest('.atelier-mobile-nav'));
+        b.classList.toggle('active', selected);
+        if (selected) b.setAttribute('aria-current', 'page');
+        else b.removeAttribute('aria-current');
+      });
       ['home', 'dashboard', 'transactions', 'workspace', 'wallet', 'admin'].forEach((t) => $('tab-' + t)?.classList.toggle('hidden', t !== target));
 
       if (target === 'home') renderHomeSummary();
@@ -4232,6 +4268,7 @@ const apiCache = new Map();
 
     $('openAddTxModalBtn')?.addEventListener('click', () => openTxModal(null));
     $('homeAddTxBtn')?.addEventListener('click', () => openTxModal(null));
+    $('mobileQuickAddTxBtn')?.addEventListener('click', () => openTxModal(null));
     $('topbarQuickAddTxBtn')?.addEventListener('click', () => openTxModal(null));
     $('closeTxModalBtn')?.addEventListener('click', () => closeTxModal(true));
     $('txCancelEditBtn')?.addEventListener('click', () => closeTxModal(true));
@@ -4243,26 +4280,36 @@ const apiCache = new Map();
     });
 
     function renderHomeSummary() {
-      const cur = state.settings?.currency || 'MMK';
+      const cur = String(state.settings?.currency || 'MMK').toUpperCase();
       const vm = buildMonthlyViewModel();
-      const net = Math.max(0, Number(vm.netBalance ?? (Number(vm.totalIncome || 0) - Number(vm.totalExpense || 0) - Number(vm.totalSaving || 0) + Number(vm.totalCarryForward || 0))));
-      if ($('homeWelcomeHeading')) $('homeWelcomeHeading').textContent = `Welcome, ${state.user?.display_name || 'Member'}`;
-      if ($('homeContextSub')) $('homeContextSub').textContent = `${state.settings?.workspace_name || state.wsId || 'Workspace'} · Period: ${state.month} · ${cur}`;
-      if ($('homeKpiIncomeLbl')) $('homeKpiIncomeLbl').textContent = `Income (${state.month}) · excludes carry`;
-      if ($('homeKpiExpenseLbl')) $('homeKpiExpenseLbl').textContent = `Expense (${state.month})`;
-      if ($('homeKpiIncome')) $('homeKpiIncome').textContent = `${fmtNum(vm.totalIncome)} ${cur}`;
-      if ($('homeKpiExpense')) $('homeKpiExpense').textContent = `${fmtNum(vm.totalExpense)} ${cur}`;
-      if ($('homeKpiPoolRem')) {
-        $('homeKpiPoolRem').textContent = `${fmtNum(vm.totalRemaining)} ${cur}`;
-        $('homeKpiPoolRem').className = `val ${vm.totalRemaining < 0 ? 'exp' : 'inc'}`;
-      }
-      if ($('homeKpiNet')) {
-        $('homeKpiNet').textContent = `${fmtNum(net)} ${cur}`;
-        $('homeKpiNet').className = `val ${net < 0 ? 'exp' : 'inc'}`;
-      }
+      const row = buildCurrencySummaryList(vm.txList, vm.periodMode === 'monthly').find((r) => r.currency === cur);
+      const paint = (id, value, tone) => {
+        const el = $(id); if (!el) return;
+        el.innerHTML = `${fmtNum(value)}<small> ${escapeHtml(cur)}</small>`;
+        el.className = `val ${Number(value) < 0 ? 'exp' : tone}`;
+      };
+      $('homeWelcomeHeading').textContent = 'Overview';
+      $('homePeriodLabel').textContent = state.month;
+      $('homeContextSub').textContent = `${state.settings?.workspace_name || state.wsId || 'Workspace'} · ${state.month} · ${cur}`;
+      $('homeKpiIncomeLbl').textContent = 'Income';
+      $('homeKpiExpenseLbl').textContent = 'Expense';
+      $('homeKpiPoolRemLbl').textContent = 'Pool Remaining';
+      $('homeKpiNetLbl').textContent = 'Total Balance';
+      paint('homeKpiIncome', Number(row?.income ?? 0), 'inc');
+      paint('homeKpiExpense', Number(row?.expense ?? 0), 'exp');
+      paint('homeKpiPoolRem', Number(vm.totalRemaining || 0), 'inc');
+      paint('homeKpiNet', Number(row?.afterSaving ?? 0), 'inc');
       if ($('homeMetaTx')) $('homeMetaTx').textContent = `${(state.transactions || []).length} records this month →`;
       if ($('homeMetaPools')) $('homeMetaPools').textContent = `${(state.pools || []).length} active pools →`;
     }
+
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && $('atelierControls')) $('atelierControls').open = false;
+    });
+    document.addEventListener('click', (event) => {
+      const controls = $('atelierControls');
+      if (controls?.open && !controls.contains(event.target)) controls.open = false;
+    });
 
     async function checkAdminPrivilege() {
       if (!state.user) { state.isAdmin = false; updateAdminTabVisibility(); return; }
@@ -5903,8 +5950,8 @@ const apiCache = new Map();
       };
     }
 
-    function getChartTextColor() { return document.documentElement.getAttribute('data-theme') === 'light' ? '#1e293b' : '#cbd5e1'; }
-    function getChartGridColor() { return document.documentElement.getAttribute('data-theme') === 'light' ? 'rgba(15, 23, 42, 0.08)' : 'rgba(148, 163, 184, 0.14)'; }
+    function getChartTextColor() { return document.documentElement.getAttribute('data-theme') === 'light' ? '#5f554d' : '#c9bfb4'; }
+    function getChartGridColor() { return document.documentElement.getAttribute('data-theme') === 'light' ? 'rgba(62, 48, 36, 0.10)' : 'rgba(225, 210, 192, 0.12)'; }
     function getDoughnutLegendPosition() { return window.innerWidth < 640 ? 'bottom' : 'right'; }
     function destroyChart(key) { if (charts[key]) { charts[key].destroy(); charts[key] = null; } }
 
@@ -6352,13 +6399,13 @@ const apiCache = new Map();
       };
 
       const aquaGlassPalette = [
-        { top: 'rgba(103, 232, 249, 0.78)', mid: 'rgba(34, 211, 238, 0.56)', bot: 'rgba(6, 182, 212, 0.34)', border: 'rgba(165, 243, 252, 0.85)' },
-        { top: 'rgba(110, 231, 183, 0.78)', mid: 'rgba(16, 185, 129, 0.56)', bot: 'rgba(5, 150, 105, 0.34)', border: 'rgba(167, 243, 208, 0.85)' },
-        { top: 'rgba(253, 164, 175, 0.78)', mid: 'rgba(244, 63, 94, 0.56)', bot: 'rgba(225, 29, 72, 0.34)', border: 'rgba(254, 205, 211, 0.85)' },
-        { top: 'rgba(216, 180, 254, 0.78)', mid: 'rgba(168, 85, 247, 0.56)', bot: 'rgba(126, 34, 206, 0.34)', border: 'rgba(233, 213, 255, 0.85)' },
+        { top: 'rgba(220, 207, 190, 0.78)', mid: 'rgba(201, 183, 163, 0.56)', bot: 'rgba(163, 143, 124, 0.34)', border: 'rgba(165, 243, 252, 0.85)' },
+        { top: 'rgba(146, 190, 166, 0.78)', mid: 'rgba(79, 138, 113, 0.56)', bot: 'rgba(59, 109, 87, 0.34)', border: 'rgba(167, 243, 208, 0.85)' },
+        { top: 'rgba(214, 153, 155, 0.78)', mid: 'rgba(180, 83, 92, 0.56)', bot: 'rgba(152, 57, 70, 0.34)', border: 'rgba(254, 205, 211, 0.85)' },
+        { top: 'rgba(197, 182, 210, 0.78)', mid: 'rgba(151, 130, 171, 0.56)', bot: 'rgba(126, 34, 206, 0.34)', border: 'rgba(233, 213, 255, 0.85)' },
         { top: 'rgba(253, 224, 71, 0.78)', mid: 'rgba(245, 158, 11, 0.56)', bot: 'rgba(217, 119, 6, 0.34)', border: 'rgba(254, 240, 138, 0.85)' },
-        { top: 'rgba(125, 211, 252, 0.78)', mid: 'rgba(56, 189, 248, 0.56)', bot: 'rgba(2, 132, 199, 0.34)', border: 'rgba(186, 230, 253, 0.85)' },
-        { top: 'rgba(94, 234, 212, 0.78)', mid: 'rgba(20, 184, 166, 0.56)', bot: 'rgba(13, 148, 136, 0.34)', border: 'rgba(153, 246, 228, 0.85)' }
+        { top: 'rgba(125, 211, 252, 0.78)', mid: 'rgba(174, 152, 130, 0.56)', bot: 'rgba(116, 94, 74, 0.34)', border: 'rgba(186, 230, 253, 0.85)' },
+        { top: 'rgba(94, 234, 212, 0.78)', mid: 'rgba(20, 184, 166, 0.56)', bot: 'rgba(117, 105, 92, 0.34)', border: 'rgba(153, 246, 228, 0.85)' }
       ];
 
       const trendSeries = buildPeriodTrendSeries(mode);
@@ -6378,9 +6425,9 @@ const apiCache = new Map();
       if (trendCtx) {
         const trendData = trendSeries.items || [];
         const trendScaleMode = $('trendScaleSelect')?.value || 'auto';
-        const incFill = makeAquaGlassGradient(trendCtx, 'rgba(34, 211, 238, 0.36)', 'rgba(6, 182, 212, 0.14)', 'rgba(16, 185, 129, 0.02)', 270);
-        const expGrad = makeAquaGlassGradient(trendCtx, 'rgba(253, 164, 175, 0.80)', 'rgba(244, 63, 94, 0.56)', 'rgba(225, 29, 72, 0.32)', 270);
-        const savGrad = makeAquaGlassGradient(trendCtx, 'rgba(110, 231, 183, 0.80)', 'rgba(16, 185, 129, 0.56)', 'rgba(6, 182, 212, 0.32)', 270);
+        const incFill = makeAquaGlassGradient(trendCtx, 'rgba(201, 183, 163, 0.36)', 'rgba(163, 143, 124, 0.14)', 'rgba(79, 138, 113, 0.02)', 270);
+        const expGrad = makeAquaGlassGradient(trendCtx, 'rgba(214, 153, 155, 0.80)', 'rgba(180, 83, 92, 0.56)', 'rgba(152, 57, 70, 0.32)', 270);
+        const savGrad = makeAquaGlassGradient(trendCtx, 'rgba(146, 190, 166, 0.80)', 'rgba(79, 138, 113, 0.56)', 'rgba(163, 143, 124, 0.32)', 270);
 
         const allTrendVals = trendData.flatMap((d) => [Number(d.income || 0), Number(d.expense || 0), Number(d.saving || 0)]);
         const yBounds = computeSmartAxisBounds(allTrendVals, trendScaleMode);
@@ -6422,12 +6469,12 @@ const apiCache = new Map();
                 type: 'line',
                 label: `Income (${cur})`,
                 data: trendData.map((d) => d.income),
-                borderColor: isLight ? '#0284c7' : '#22d3ee',
+                borderColor: isLight ? '#705843' : '#bca58c',
                 backgroundColor: incFill,
                 borderWidth: 2.5,
                 tension: 0.4,
                 fill: true,
-                pointBackgroundColor: '#34d399',
+                pointBackgroundColor: '#8cbaa0',
                 pointBorderColor: isLight ? '#ffffff' : '#04111f',
                 pointBorderWidth: 2,
                 pointRadius: 4.5,
@@ -6438,7 +6485,7 @@ const apiCache = new Map();
                 label: `Expense (${cur})`,
                 data: trendData.map((d) => d.expense),
                 backgroundColor: expGrad,
-                borderColor: 'rgba(253, 164, 175, 0.72)',
+                borderColor: 'rgba(214, 153, 155, 0.72)',
                 borderWidth: 1,
                 borderRadius: 10,
                 borderSkipped: false,
@@ -6450,7 +6497,7 @@ const apiCache = new Map();
                 label: `Saving (${cur})`,
                 data: trendData.map((d) => d.saving),
                 backgroundColor: savGrad,
-                borderColor: 'rgba(110, 231, 183, 0.72)',
+                borderColor: 'rgba(146, 190, 166, 0.72)',
                 borderWidth: 1,
                 borderRadius: 10,
                 borderSkipped: false,
@@ -6497,8 +6544,8 @@ const apiCache = new Map();
               type: 'line',
               label: `Income (${cur})`,
               data: trendData.map((d) => Number(d.income || 0)),
-              borderColor: isLight ? '#0284c7' : '#22d3ee',
-              backgroundColor: 'rgba(34, 211, 238, 0.22)',
+              borderColor: isLight ? '#705843' : '#bca58c',
+              backgroundColor: 'rgba(201, 183, 163, 0.22)',
               borderWidth: 2.5,
               tension: 0.38,
               fill: true,
@@ -6509,8 +6556,8 @@ const apiCache = new Map();
               type: 'bar',
               label: `Expense (${cur})`,
               data: trendData.map((d) => Number(d.expense || 0)),
-              backgroundColor: 'rgba(244, 63, 94, 0.72)',
-              borderColor: 'rgba(253, 164, 175, 0.9)',
+              backgroundColor: 'rgba(180, 83, 92, 0.72)',
+              borderColor: 'rgba(214, 153, 155, 0.9)',
               borderWidth: 1,
               borderRadius: 8
             },
@@ -6518,8 +6565,8 @@ const apiCache = new Map();
               type: 'bar',
               label: `Saving (${cur})`,
               data: trendData.map((d) => Number(d.saving || 0)),
-              backgroundColor: 'rgba(16, 185, 129, 0.72)',
-              borderColor: 'rgba(110, 231, 183, 0.9)',
+              backgroundColor: 'rgba(79, 138, 113, 0.72)',
+              borderColor: 'rgba(146, 190, 166, 0.9)',
               borderWidth: 1,
               borderRadius: 8
             }
@@ -6528,7 +6575,7 @@ const apiCache = new Map();
           totalLabel: `Total Expense: ${fmtNum(trendData.reduce((s, d) => s + Number(d.expense || 0), 0))} ${cur}`,
           items: trendData.map((d, idx) => ({
             index: idx,
-            color: '#f43f5e',
+            color: '#c45d62',
             title: d.label,
             subtitle: `Income: ${fmtNum(d.income || 0)} · Saving: ${fmtNum(d.saving || 0)} ${cur}`,
             valueText: `${fmtNum(d.expense || 0)} ${cur}`,
@@ -6545,8 +6592,8 @@ const apiCache = new Map();
       if (poolCtx) {
         const poolList = pools || [];
         const poolScaleMode = $('poolBarScaleSelect')?.value || 'auto';
-        const budgetGrad = makeAquaGlassGradient(poolCtx, 'rgba(103, 232, 249, 0.82)', 'rgba(34, 211, 238, 0.56)', 'rgba(6, 182, 212, 0.30)', 260);
-        const spentGrad = makeAquaGlassGradient(poolCtx, 'rgba(253, 164, 175, 0.82)', 'rgba(244, 63, 94, 0.56)', 'rgba(225, 29, 72, 0.30)', 260);
+        const budgetGrad = makeAquaGlassGradient(poolCtx, 'rgba(220, 207, 190, 0.82)', 'rgba(201, 183, 163, 0.56)', 'rgba(163, 143, 124, 0.30)', 260);
+        const spentGrad = makeAquaGlassGradient(poolCtx, 'rgba(214, 153, 155, 0.82)', 'rgba(180, 83, 92, 0.56)', 'rgba(152, 57, 70, 0.30)', 260);
 
         const indexedPools = poolList.map((p, idx) => ({
           ...p,
@@ -6591,7 +6638,7 @@ const apiCache = new Map();
                 label: mode === 'yearly' ? `Yearly Budget (${cur})` : `Monthly Pool Budget (${cur})`,
                 data: indexedPools.map((p) => p.budgetVal),
                 backgroundColor: budgetGrad,
-                borderColor: 'rgba(103, 232, 249, 0.78)',
+                borderColor: 'rgba(220, 207, 190, 0.78)',
                 borderWidth: 1,
                 borderRadius: 10,
                 borderSkipped: false,
@@ -6602,7 +6649,7 @@ const apiCache = new Map();
                 label: `Spent · ${periodShortLabel} (${cur})`,
                 data: indexedPools.map((p) => p.spentVal),
                 backgroundColor: spentGrad,
-                borderColor: 'rgba(253, 164, 175, 0.78)',
+                borderColor: 'rgba(214, 153, 155, 0.78)',
                 borderWidth: 1,
                 borderRadius: 10,
                 borderSkipped: false,
@@ -6649,16 +6696,16 @@ const apiCache = new Map();
             {
               label: mode === 'yearly' ? `Yearly Budget (${cur})` : `Budget (${cur})`,
               data: indexedPools.map((p) => p.budgetVal),
-              backgroundColor: 'rgba(34, 211, 238, 0.72)',
-              borderColor: 'rgba(103, 232, 249, 0.95)',
+              backgroundColor: 'rgba(201, 183, 163, 0.72)',
+              borderColor: 'rgba(220, 207, 190, 0.95)',
               borderWidth: 1,
               borderRadius: 8
             },
             {
               label: `Spent · ${periodShortLabel} (${cur})`,
               data: indexedPools.map((p) => p.spentVal),
-              backgroundColor: 'rgba(244, 63, 94, 0.74)',
-              borderColor: 'rgba(253, 164, 175, 0.95)',
+              backgroundColor: 'rgba(180, 83, 92, 0.74)',
+              borderColor: 'rgba(214, 153, 155, 0.95)',
               borderWidth: 1,
               borderRadius: 8
             }
@@ -6670,7 +6717,7 @@ const apiCache = new Map();
             const pct = p.budgetVal > 0 ? Math.round((p.spentVal / p.budgetVal) * 100) : 0;
             return {
               index: idx,
-              color: p.color_tag || '#22d3ee',
+              color: p.color_tag || '#bca58c',
               title: p.pool_name,
               subtitle: `Budget: ${fmtNum(p.budgetVal)} · Rem: ${fmtNum(rem)} ${cur}`,
               valueText: `${fmtNum(p.spentVal)} ${cur}`,
@@ -6721,7 +6768,7 @@ const apiCache = new Map();
               const pal = aquaGlassPalette[idx % aquaGlassPalette.length];
               return makeAquaGlassGradient(poolMixCtx, pal.top, pal.mid, pal.bot, 260);
             })
-          : ['rgba(148,163,184,0.20)'];
+          : ['rgba(148, 163, 184, 0.20)'];
 
         charts.poolMixDonut = new Chart(poolMixCtx, {
           type: 'doughnut',
@@ -6754,7 +6801,7 @@ const apiCache = new Map();
           }
         });
 
-        const mixColors = activePools.map((p, idx) => p.color_tag || ['#22d3ee', '#10b981', '#f43f5e', '#a855f7', '#f59e0b', '#38bdf8', '#14b8a6'][idx % 7]);
+        const mixColors = activePools.map((p, idx) => p.color_tag || ['#bca58c', '#4f8a71', '#c45d62', '#9682ac', '#b38c4b', '#7b94a3', '#789686'][idx % 7]);
         const mixTotal = indexedMix.reduce((s, p) => s + p.metricVal, 0);
         chartInspectStore.poolMixDonut = {
           key: 'poolMixDonut',
@@ -6766,7 +6813,7 @@ const apiCache = new Map();
           datasets: [{
             data: indexedMix.map((p) => p.metricVal),
             backgroundColor: mixColors,
-            borderColor: isLight ? '#ffffff' : '#0f172a',
+            borderColor: isLight ? '#ffffff' : '#211e1c',
             borderWidth: 2,
             hoverOffset: 12
           }],
@@ -6820,7 +6867,7 @@ const apiCache = new Map();
               const pal = aquaGlassPalette[idx % aquaGlassPalette.length];
               return makeAquaGlassGradient(donutCtx, pal.top, pal.mid, pal.bot, 260);
             })
-          : ['rgba(148,163,184,0.20)'];
+          : ['rgba(148, 163, 184, 0.20)'];
 
         charts.categoryDonut = new Chart(donutCtx, {
           type: 'doughnut',
@@ -6851,7 +6898,7 @@ const apiCache = new Map();
           .filter((c) => c.entry_type === 'Expense' && Number(c.total_mmk || 0) > 0)
           .sort((a, b) => Number(b.total_mmk || 0) - Number(a.total_mmk || 0));
         const catTotalAll = allExpCats.reduce((s, c) => s + Number(c.total_mmk || 0), 0);
-        const catSliceColors = allExpCats.map((_, idx) => ['#22d3ee', '#10b981', '#f43f5e', '#a855f7', '#f59e0b', '#38bdf8', '#14b8a6', '#fb7185', '#34d399', '#818cf8'][idx % 10]);
+        const catSliceColors = allExpCats.map((_, idx) => ['#bca58c', '#4f8a71', '#c45d62', '#9682ac', '#b38c4b', '#7b94a3', '#789686', '#df979b', '#8cbaa0', '#a9a0bd'][idx % 10]);
         chartInspectStore.categoryDonut = {
           key: 'categoryDonut',
           title: $('catDonutTitle')?.textContent || `Expense Mix by Category (${periodShortLabel})`,
@@ -6862,7 +6909,7 @@ const apiCache = new Map();
           datasets: [{
             data: allExpCats.map((c) => Number(c.total_mmk || 0)),
             backgroundColor: catSliceColors,
-            borderColor: isLight ? '#ffffff' : '#0f172a',
+            borderColor: isLight ? '#ffffff' : '#211e1c',
             borderWidth: 2,
             hoverOffset: 12
           }],
@@ -6918,9 +6965,9 @@ const apiCache = new Map();
         if (minCf && minCf.val > 0 && (!maxCf || minCf.idx !== maxCf.idx)) cfBadges.push({ datasetIndex: 0, index: minCf.idx, kind: 'min', badgeText: `MIN ${fmtNum(minCf.val)}` });
 
         const cfGrads = [
-          makeAquaGlassGradient(cfCtx, 'rgba(110, 231, 183, 0.82)', 'rgba(16, 185, 129, 0.56)', 'rgba(5, 150, 105, 0.30)', 190),
-          makeAquaGlassGradient(cfCtx, 'rgba(253, 164, 175, 0.82)', 'rgba(244, 63, 94, 0.56)', 'rgba(225, 29, 72, 0.30)', 190),
-          makeAquaGlassGradient(cfCtx, 'rgba(216, 180, 254, 0.82)', 'rgba(168, 85, 247, 0.56)', 'rgba(126, 34, 206, 0.30)', 190)
+          makeAquaGlassGradient(cfCtx, 'rgba(146, 190, 166, 0.82)', 'rgba(79, 138, 113, 0.56)', 'rgba(59, 109, 87, 0.30)', 190),
+          makeAquaGlassGradient(cfCtx, 'rgba(214, 153, 155, 0.82)', 'rgba(180, 83, 92, 0.56)', 'rgba(152, 57, 70, 0.30)', 190),
+          makeAquaGlassGradient(cfCtx, 'rgba(197, 182, 210, 0.82)', 'rgba(151, 130, 171, 0.56)', 'rgba(126, 34, 206, 0.30)', 190)
         ];
 
         charts.cashflowBar = new Chart(cfCtx, {
@@ -6932,7 +6979,7 @@ const apiCache = new Map();
               label: `Amount (${cur})`,
               data: flowItems.map((f) => f.val),
               backgroundColor: cfGrads,
-              borderColor: ['rgba(110, 231, 183, 0.78)', 'rgba(253, 164, 175, 0.78)', 'rgba(216, 180, 254, 0.78)'],
+              borderColor: ['rgba(146, 190, 166, 0.78)', 'rgba(214, 153, 155, 0.78)', 'rgba(197, 182, 210, 0.78)'],
               borderWidth: 1,
               borderRadius: 10,
               borderSkipped: false,
@@ -6964,7 +7011,7 @@ const apiCache = new Map();
           }
         });
 
-        const cfColors = ['#10b981', '#f43f5e', '#a855f7'];
+        const cfColors = ['#4f8a71', '#c45d62', '#9682ac'];
         const netFlow = flowItems[0].val - flowItems[1].val;
         chartInspectStore.cashflowBar = {
           key: 'cashflowBar',
@@ -6977,7 +7024,7 @@ const apiCache = new Map();
           datasets: [{
             label: `Amount (${cur})`,
             data: flowItems.map((f) => f.val),
-            backgroundColor: ['rgba(16, 185, 129, 0.78)', 'rgba(244, 63, 94, 0.78)', 'rgba(168, 85, 247, 0.78)'],
+            backgroundColor: ['rgba(79, 138, 113, 0.78)', 'rgba(180, 83, 92, 0.78)', 'rgba(151, 130, 171, 0.78)'],
             borderColor: ['#6ee7b7', '#fda4af', '#d8b4fe'],
             borderWidth: 1,
             borderRadius: 10
