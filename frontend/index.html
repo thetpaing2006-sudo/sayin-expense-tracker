@@ -3993,6 +3993,23 @@ const apiCache = new Map();
       if (owner) owner.innerHTML = '<option value="">Choose a family member</option>' + walletFamilyMembers().map((m) => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('')
       if (payment) payment.innerHTML = '<option value="">Choose a payment method</option>' + walletPaymentMethods().map((m) => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('')
     }
+    function walletEditOptions(list, current, fallbackLabel) {
+      const values = [...list], v = String(current || '').trim()
+      if (v && !values.includes(v)) values.unshift(v)
+      if (!values.length) return `<option value="">${escapeHtml(fallbackLabel)}</option>`
+      return values.map((item) => `<option value="${escapeHtml(item)}"${item === v ? ' selected' : ''}>${escapeHtml(item)}</option>`).join('')
+    }
+    function walletEditPanel(w) {
+      const safeId = Number(w.id), types = ['Cash', 'Bank', 'KBZPay', 'WavePay', 'AYA Pay', 'Other']
+      return `<details class="wallet-edit-details"><summary>Edit account details</summary><form class="wallet-edit-form grid-4" data-wallet-id="${safeId}">
+        <div><label>Account name</label><input name="account_name" required maxlength="80" value="${escapeHtml(w.account_name)}" /></div>
+        <div><label>Type</label><select name="account_type">${walletEditOptions(types, w.account_type, 'Cash')}</select></div>
+        <div><label>Owner</label><select name="owner_name" required>${walletEditOptions(walletFamilyMembers(), w.owner_name, 'Set family members in Settings first')}</select></div>
+        <div><label>Payment method</label><select name="payment_method" required>${walletEditOptions(walletPaymentMethods(), walletPaymentFallback(w), 'Cash')}</select></div>
+        <div><label>Currency</label><input value="${escapeHtml(w.currency)}" disabled /></div>
+        <div style="display:flex;align-items:end;"><button class="small primary" type="submit">Save changes</button></div>
+      </form></details>`
+    }
     function walletSelectOptions(wallets, emptyLabel = 'Choose account') {
       return `<option value="">${escapeHtml(emptyLabel)}</option>` + wallets.map((w) => `<option value="${Number(w.id)}">${escapeHtml(w.account_name)} · ${escapeHtml(w.currency)}</option>`).join('')
     }
@@ -4042,7 +4059,7 @@ const apiCache = new Map();
       total.innerHTML = [...totalsByCurrency].map(([cur, amount]) => `<div class="kpi inc-border"><div class="label">Real-world Wallet Total</div><div class="val inc">${fmtNum(amount)} ${escapeHtml(cur)}</div><div class="sub">Across ${wallets.filter(w => w.currency === cur).length} account(s)</div></div>`).join('')
       cards.innerHTML = wallets.map((w) => {
         const counted = w.last_counted_balance, variance = w.last_variance, safeId = Number(w.id)
-        return `<details class="pool-card wallet-card" data-wallet-details="${safeId}"><summary class="wallet-card-summary"><div class="pool-header"><div><div class="pool-title">${escapeHtml(w.account_name)}</div><div class="muted" style="font-size:12px;">${escapeHtml(w.account_type)}${w.owner_name ? ` · ${escapeHtml(w.owner_name)}` : ''}${walletPaymentFallback(w) ? ` · ${escapeHtml(walletPaymentFallback(w))}` : ''}</div></div><span class="mini-badge">${escapeHtml(w.currency)}</span></div><div class="pool-metrics"><div><span class="m-lbl">Tracked balance</span><strong class="rem-ok">${fmtNum(w.actual_balance)} ${escapeHtml(w.currency)}</strong></div><div><span class="m-lbl">Last counted actual</span><strong>${counted === null || counted === undefined ? 'Not yet' : `${fmtNum(counted)} ${escapeHtml(w.currency)}`}</strong></div></div><div class="wallet-card-variance"><span>Last variance</span><strong class="${Number(variance || 0) < 0 ? 'exp' : Number(variance || 0) > 0 ? 'inc' : 'muted'}">${variance === null || variance === undefined ? '—' : `${Number(variance) >= 0 ? '+' : ''}${fmtNum(variance)} ${escapeHtml(w.currency)}`}</strong></div><span class="wallet-details-toggle">Details <span aria-hidden="true">⌄</span></span></summary><div class="wallet-detail-panel"><form class="wallet-reconcile-form" data-wallet-id="${safeId}"><label>Counted balance now (${escapeHtml(w.currency)})</label><input name="counted_balance" type="number" min="0" step="0.01" required value="${Number(counted ?? w.actual_balance ?? 0)}"/><div class="wallet-variance-preview" data-wallet-variance-preview>Computed variance preview: —</div><input name="notes" maxlength="500" placeholder="Optional note (cash count / statement date)" style="margin-top:6px;"/><button class="small primary" type="submit" style="margin-top:8px;">Reconcile</button></form><div class="wallet-on-demand-history" data-wallet-history="${safeId}"><div class="muted">Open Details to load movements and reconciliation history.</div></div></div></details>`
+        return `<details class="pool-card wallet-card" data-wallet-details="${safeId}"><summary class="wallet-card-summary"><div class="pool-header"><div><div class="pool-title">${escapeHtml(w.account_name)}</div><div class="muted" style="font-size:12px;">${escapeHtml(w.account_type)}${w.owner_name ? ` · ${escapeHtml(w.owner_name)}` : ''}${walletPaymentFallback(w) ? ` · ${escapeHtml(walletPaymentFallback(w))}` : ''}</div></div><span class="mini-badge">${escapeHtml(w.currency)}</span></div><div class="pool-metrics"><div><span class="m-lbl">Tracked balance</span><strong class="rem-ok">${fmtNum(w.actual_balance)} ${escapeHtml(w.currency)}</strong></div><div><span class="m-lbl">Last counted actual</span><strong>${counted === null || counted === undefined ? 'Not yet' : `${fmtNum(counted)} ${escapeHtml(w.currency)}`}</strong></div></div><div class="wallet-card-variance"><span>Last variance</span><strong class="${Number(variance || 0) < 0 ? 'exp' : Number(variance || 0) > 0 ? 'inc' : 'muted'}">${variance === null || variance === undefined ? '—' : `${Number(variance) >= 0 ? '+' : ''}${fmtNum(variance)} ${escapeHtml(w.currency)}`}</strong></div><span class="wallet-details-toggle">Details <span aria-hidden="true">⌄</span></span></summary><div class="wallet-detail-panel">${walletEditPanel(w)}<form class="wallet-reconcile-form" data-wallet-id="${safeId}"><label>Counted balance now (${escapeHtml(w.currency)})</label><input name="counted_balance" type="number" min="0" step="0.01" required value="${Number(counted ?? w.actual_balance ?? 0)}"/><div class="wallet-variance-preview" data-wallet-variance-preview>Computed variance preview: —</div><input name="notes" maxlength="500" placeholder="Optional note (cash count / statement date)" style="margin-top:6px;"/><button class="small primary" type="submit" style="margin-top:8px;">Reconcile</button></form><div class="wallet-on-demand-history" data-wallet-history="${safeId}"><div class="muted">Open Details to load movements and reconciliation history.</div></div></div></details>`
       }).join('')
       $('walletEmpty')?.classList.toggle('hidden', wallets.length > 0)
       cards.querySelectorAll('details[data-wallet-details]').forEach((detail) => {
@@ -4074,6 +4091,16 @@ const apiCache = new Map();
       } catch (err) { toast(err.message, 'error') }
     })
     $('walletCards')?.addEventListener('submit', async (event) => {
+      const editForm = event.target.closest('.wallet-edit-form')
+      if (editForm) {
+        event.preventDefault()
+        const walletId = Number(editForm.dataset.walletId), data = new FormData(editForm)
+        try {
+          await apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/wallets/${walletId}`, { method: 'PATCH', body: JSON.stringify({ account_name: String(data.get('account_name') || '').trim(), account_type: String(data.get('account_type') || 'Cash'), owner_name: String(data.get('owner_name') || '').trim(), payment_method: String(data.get('payment_method') || '') }) })
+          walletDetailCache.delete(String(walletId)); await loadWallets(); toast('Wallet details updated', 'success')
+        } catch (err) { toast(err.message, 'error') }
+        return
+      }
       const form = event.target.closest('.wallet-reconcile-form')
       if (!form) return
       event.preventDefault()

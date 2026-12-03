@@ -186,3 +186,9 @@ button.link-btn,
     height: auto;
   }
 }
+
+/* Wallet account edit panel */
+.wallet-edit-details { margin: 0 0 12px; padding: 10px 12px; border: 1px dashed var(--border, rgba(148,163,184,.35)); border-radius: 10px; }
+.wallet-edit-details > summary { cursor: pointer; font-size: 12.5px; font-weight: 600; }
+.wallet-edit-form { margin-top: 10px; }
+.wallet-edit-form label { font-size: 12px; }
