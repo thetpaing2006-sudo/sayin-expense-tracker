@@ -1866,7 +1866,7 @@ input[type="date"]::-webkit-date-and-time-value {
     }
 
   </style>
-  <link rel="stylesheet" href="./refinements.css?v=montserrat-glass-3" />
+  <link rel="stylesheet" href="./refinements.css?v=dark-repair-4" />
 </head>
 <body>
   <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden"><defs><symbol id="atelier-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></symbol><symbol id="atelier-dashboard" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></symbol><symbol id="atelier-transactions" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-2M8 12h8M8 16h5m1-13 7 7m0-7-7 7"/></symbol><symbol id="atelier-workspace" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></symbol><symbol id="atelier-wallet" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 8V6a2 2 0 0 0-2-2H6a3 3 0 0 0 0 6h14v10H6a3 3 0 0 1-3-3V7m17 5h-5v5h5m-3-2.5h.01"/></symbol><symbol id="atelier-admin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 8 3v6c0 4-4 7-8 9-4-2-8-5-8-9V6zM9 12l2 2 4-4"/></symbol><symbol id="atelier-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></symbol><symbol id="atelier-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></symbol><symbol id="atelier-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 13A9 9 0 0 1 11 3.2 9 9 0 1 0 20.8 13z"/></symbol><symbol id="atelier-volume" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m11 5-6 4H2v6h3l6 4zM15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></symbol><symbol id="atelier-mute" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m11 5-6 4H2v6h3l6 4zM16 9l6 6m0-6-6 6"/></symbol><symbol id="atelier-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 3v6h-6M3 21v-6h6M3.5 9a9 9 0 0 1 15-5L21 9M3 15l2.5 5a9 9 0 0 0 15-5"/></symbol><symbol id="atelier-logout" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H4v14h5m5-14 7 7-7 7m-6-7h13"/></symbol><symbol id="atelier-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol></defs></svg>
@@ -1884,7 +1884,7 @@ input[type="date"]::-webkit-date-and-time-value {
         </div>
       </div>
 
-      <div class="atelier-header-end">
+      <div class="atelier-header-end"><div id="desktopQuickAddSlot"></div>
         <span class="atelier-period-caption" id="atelierPeriodCaption"></span>
           <button type="button" id="themeToggleBtn" class="atelier-icon-control" aria-label="Switch to light mode"><svg class="atelier-nav-icon" width="20" height="20" aria-hidden="true"><use href="#atelier-sun"></use></svg><span>Light mode</span></button>
         <details class="atelier-settings" id="atelierControls">
@@ -2013,9 +2013,7 @@ input[type="date"]::-webkit-date-and-time-value {
             <button type="button" data-tab="wallet"><svg class="atelier-nav-icon" width="20" height="20" aria-hidden="true"><use href="#atelier-wallet"></use></svg><span class="atelier-nav-label">Wallets</span></button>
             <button type="button" data-tab="admin" class="hidden"><svg class="atelier-nav-icon" width="20" height="20" aria-hidden="true"><use href="#atelier-admin"></use></svg><span class="atelier-nav-label">Admin</span></button>
           </nav>
-          <div class="sidebar-footer">
-            <button type="button" class="primary" id="topbarQuickAddTxBtn" style="width: 100%;"><svg class="atelier-nav-icon" width="20" height="20" aria-hidden="true"><use href="#atelier-plus"></use></svg><span>Add transaction</span></button>
-          </div>
+
         </aside>
 
         <div class="main-content">
@@ -2070,7 +2068,7 @@ input[type="date"]::-webkit-date-and-time-value {
 
           <!-- Homepage Hub Tab -->
           <section id="tab-home">
-            <div class="home-overview-heading"><h2 id="homeWelcomeHeading">Overview</h2><span id="homePeriodLabel"></span></div>
+            <div class="home-overview-heading"><h2 id="homeWelcomeHeading">Overview</h2><div class="home-heading-actions"><span id="homePeriodLabel"></span><div id="homeQuickAddSlot"><button type="button" class="primary" id="topbarQuickAddTxBtn"><svg class="atelier-nav-icon" width="20" height="20" aria-hidden="true"><use href="#atelier-plus"></use></svg><span>Add transaction</span></button></div></div></div>
             <div class="kpi-grid home-kpi-grid">
               <div class="kpi inc-border">
                 <div class="kpi-head-row">
@@ -2412,7 +2410,7 @@ input[type="date"]::-webkit-date-and-time-value {
           <section id="tab-transactions" class="hidden">
             <div class="transactions-parent-actions nav-tabs"><button type="button" data-tab="dashboard" id="transactionsBackDashboardBtn">← Dashboard</button></div>
             <div class="card">
-              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px;">
+              <div class="transactions-header">
                 <div>
                   <h2 style="margin: 0;">Transactions</h2>
                   <p class="muted" style="margin: 4px 0 0;">စာရင်းအသစ်ထည့်ရန် <strong>+ Add Transaction</strong> ခလုပ်ကို နှိပ်ပြီး Userform ဖြင့် ဖြည့်ပါ။</p>
@@ -4165,6 +4163,11 @@ const apiCache = new Map();
 
     async function activateTab(target, playSound = true) {
       if (target === 'admin' && !isAnyAdmin()) { toast('Admin access required', 'error'); return; }
+      // Reuse the single quick-add button and its listener; never clone the control.
+      const quickAdd = $('topbarQuickAddTxBtn');
+      const quickSlot = $(target === 'home' ? 'homeQuickAddSlot' : 'desktopQuickAddSlot');
+      if (quickAdd && quickSlot && quickAdd.parentElement !== quickSlot) quickSlot.appendChild(quickAdd);
+      quickAdd?.classList.toggle('hidden', target === 'transactions');
       if (playSound) SoundFX.nav();
       document.querySelectorAll('.nav-tabs button').forEach((b) => {
         const selected = b.dataset.tab === target || (target === 'transactions' && b.dataset.tab === 'dashboard' && !!b.closest('.atelier-mobile-nav'));
