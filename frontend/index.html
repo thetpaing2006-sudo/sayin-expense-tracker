@@ -2340,6 +2340,49 @@ input[type="date"]::-webkit-date-and-time-value {
   clear: both !important;
   z-index: 1 !important;
 }
+    /* ==========================================================================
+   FIX: #txForm .grid-4 (#txPayment & #txWallet) OVERLAP IN MODAL
+   ========================================================================== */
+form#txForm .grid-4,
+.modal-dialog .grid-4 {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 14px 12px !important;
+  align-items: start !important;
+}
+
+@media (max-width: 640px) {
+  form#txForm .grid-4,
+  .modal-dialog .grid-4 {
+    grid-template-columns: 1fr !important;
+    gap: 14px !important;
+  }
+}
+
+form#txForm .grid-4 > div,
+.modal-dialog .grid-4 > div {
+  display: flex !important;
+  flex-direction: column !important;
+  min-width: 0 !important;
+  position: relative !important;
+}
+
+form#txForm label,
+.modal-dialog label {
+  display: block !important;
+  margin-bottom: 6px !important;
+  line-height: 1.35 !important;
+  position: static !important;
+}
+
+form#txForm select,
+form#txForm input,
+.modal-dialog select,
+.modal-dialog input {
+  width: 100% !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+}
   </style>
   <link rel="stylesheet" href="./refinements.css" />
 </head>
