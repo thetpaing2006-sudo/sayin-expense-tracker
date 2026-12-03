@@ -1815,6 +1815,7 @@ input[type="date"]::-webkit-date-and-time-value {
     .cat-map-row {
       cursor: pointer;
       transition: background 0.14s ease;
+      scroll-margin-top: 96px;
     }
     .cat-map-row:hover {
       background: rgba(34, 211, 238, 0.09);
@@ -9042,7 +9043,7 @@ const apiCache = new Map();
               <span class="muted" style="margin-left:8px;">${escapeHtml(info.meta)}</span>
             </div>
             <div class="inline-form" style="gap:6px;">
-              ${info.mode === 'pools' || info.mode === 'cat_tx' ? `<button type="button" class="small" data-inline-expand-all>${openCatsSet.size ? 'Collapse All' : 'Expand All'}</button>` : ''}
+              ${info.mode === 'pools' || info.mode === 'cat_tx' ? `<button type="button" class="small" data-inline-expand-all>${openCatsSet.size ? 'Collapse row' : 'Expand first row'}</button>` : ''}
               ${info.mode === 'cat_tx' ? '<button type="button" class="small" data-inline-open-tx>Open in Transactions ↗</button>' : ''}
               <button type="button" class="small danger" data-inline-close>Hide ✕</button>
             </div>
@@ -9055,21 +9056,37 @@ const apiCache = new Map();
           rowEl.addEventListener('click', (e) => {
             e.stopPropagation();
             const cKey = rowEl.dataset.catToggle;
-            if (openCatsSet.has(cKey)) openCatsSet.delete(cKey);
-            else openCatsSet.add(cKey);
+            const shouldOpen = !openCatsSet.has(cKey);
+            openCatsSet.clear();
+            if (shouldOpen) openCatsSet.add(cKey);
             renderInlinePanelForGrid(gridEl, gridKey);
+            if (shouldOpen) requestAnimationFrame(() => {
+              const activeRow = [...gridEl.querySelectorAll('.inline-card-panel [data-cat-toggle]')]
+                .find((el) => el.dataset.catToggle === cKey);
+              activeRow?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+            });
           });
         });
 
-        // Expand / Collapse all rows inside table
+        // Keep this control compatible with one-open-row-at-a-time behavior.
         panel.querySelector('[data-inline-expand-all]')?.addEventListener('click', (e) => {
           e.stopPropagation();
           if (openCatsSet.size > 0) {
             openCatsSet.clear();
-          } else {
-            panel.querySelectorAll('[data-cat-toggle]').forEach((r) => openCatsSet.add(r.dataset.catToggle));
+            renderInlinePanelForGrid(gridEl, gridKey);
+            return;
           }
+          const firstRow = panel.querySelector('[data-cat-toggle]');
+          if (!firstRow) return;
+          const cKey = firstRow.dataset.catToggle;
+          openCatsSet.clear();
+          openCatsSet.add(cKey);
           renderInlinePanelForGrid(gridEl, gridKey);
+          requestAnimationFrame(() => {
+            const activeRow = [...gridEl.querySelectorAll('.inline-card-panel [data-cat-toggle]')]
+              .find((el) => el.dataset.catToggle === cKey);
+            activeRow?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+          });
         });
 
         panel.querySelector('[data-inline-close]')?.addEventListener('click', (e) => {
