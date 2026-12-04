@@ -2970,6 +2970,183 @@ app.get('/api/workspaces/:wsId/summary', async (c) => {
   })
 })
 
+// ---------------------------------------------------------------------------
+// Period summary (Daily / Weekly) — Net Balance Card + Remaining Pool Balance
+// ---------------------------------------------------------------------------
+type PeriodGranularity = 'day' | 'week'
+// 1 = Monday-start week, 0 = Sunday-start week.
+const WEEK_STARTS_ON: 0 | 1 = 1
+
+function isValidDateString(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const d = new Date(`${value}T00:00:00Z`)
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value
+}
+
+function addDaysToDateString(date: string, days: number) {
+  const d = new Date(`${date}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + days)
+  return d.toISOString().slice(0, 10)
+}
+
+function monthEndDateString(month: string) {
+  const [y, m] = month.split('-').map(Number)
+  return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10)
+}
+
+// day  : start = end = date
+// week : the week containing `date`, clamped to the month of `date` so it
+//        always lines up with the monthly Pool budget (month = date.slice(0, 7)).
+function resolvePeriodRange(granularity: PeriodGranularity, date: string) {
+  const month = date.slice(0, 7)
+  const monthStart = `${month}-01`
+  const monthEnd = monthEndDateString(month)
+  if (granularity === 'day') {
+    return { granularity, date, month, month_start: monthStart, month_end: monthEnd, start_date: date, end_date: date, week_start: null as string | null, week_end: null as string | null }
+  }
+  const dow = new Date(`${date}T00:00:00Z`).getUTCDay()
+  const offset = (dow - WEEK_STARTS_ON + 7) % 7
+  const weekStart = addDaysToDateString(date, -offset)
+  const weekEnd = addDaysToDateString(weekStart, 6)
+  return {
+    granularity,
+    date,
+    month,
+    month_start: monthStart,
+    month_end: monthEnd,
+    start_date: weekStart < monthStart ? monthStart : weekStart,
+    end_date: weekEnd > monthEnd ? monthEnd : weekEnd,
+    week_start: weekStart as string | null,
+    week_end: weekEnd as string | null,
+  }
+}
+
+async function getPeriodSummary(db: D1Database, wsId: string, userId: number, granularity: PeriodGranularity, date: string) {
+  const range = resolvePeriodRange(granularity, date)
+
+  const wsRow = await db
+    .prepare('SELECT currency FROM workspace_settings WHERE workspace_id = ?')
+    .bind(wsId)
+    .first<{ currency: string }>()
+  const currency = String(wsRow?.currency || 'MMK').toUpperCase()
+
+  // Same expressions as GET /summary so period totals reconcile with the monthly card.
+  const catExpr = `LOWER(TRIM(COALESCE(t.category, '')))`
+  const incomeExpr = `CASE WHEN t.entry_type = 'Income' AND ${catExpr} <> 'carry from previous month' THEN t.amount_mmk ELSE 0 END`
+  const expenseExpr = `CASE WHEN t.entry_type = 'Expense' AND ${catExpr} NOT IN ('carry to next month', 'carry from previous month') THEN t.amount_mmk ELSE 0 END`
+  const savingExpr = `CASE WHEN t.entry_type = 'Saving' THEN CASE WHEN t.category = 'Saving Withdrawal' THEN -t.amount_mmk ELSE t.amount_mmk END ELSE 0 END`
+  const carryExpr = `CASE
+      WHEN ${catExpr} = 'carry to next month'
+        THEN CASE WHEN COALESCE(t.notes, '') LIKE '[Sayin Retro Settlement]%' THEN t.amount_mmk ELSE -t.amount_mmk END
+      WHEN t.entry_type = 'Income' AND ${catExpr} = 'carry from previous month'
+        THEN CASE WHEN COALESCE(t.notes, '') LIKE '[Sayin Retro Settlement]%' THEN -t.amount_mmk ELSE t.amount_mmk END
+      ELSE 0 END`
+  // Informational: the part of Saving that is an automatic Cash Reserve transfer.
+  const reserveExpr = `CASE WHEN t.entry_type = 'Saving' AND (t.category = 'Saving Reserve' OR COALESCE(t.notes, '') LIKE '%[Sayin Cash Reserve]%') THEN t.amount_mmk ELSE 0 END`
+
+  const d = `substr(t.tx_date, 1, 10)`
+  const inPeriod = `${d} BETWEEN ?4 AND ?5` // start_date .. end_date
+  const upToEnd = `${d} <= ?5`              // month start (via tx_month) .. end_date
+  const sum = (cond: string, expr: string) => `COALESCE(SUM(CASE WHEN ${cond} THEN (${expr}) ELSE 0 END), 0)`
+
+  const totals = await db
+    .prepare(
+      `SELECT
+         ${sum(inPeriod, incomeExpr)}  AS p_income,
+         ${sum(inPeriod, expenseExpr)} AS p_expense,
+         ${sum(inPeriod, savingExpr)}  AS p_saving,
+         ${sum(inPeriod, carryExpr)}   AS p_carry,
+         ${sum(inPeriod, reserveExpr)} AS p_reserve,
+         ${sum(upToEnd, incomeExpr)}   AS c_income,
+         ${sum(upToEnd, expenseExpr)}  AS c_expense,
+         ${sum(upToEnd, savingExpr)}   AS c_saving,
+         ${sum(upToEnd, carryExpr)}    AS c_carry,
+         ${sum(upToEnd, reserveExpr)}  AS c_reserve
+       FROM transactions t
+       WHERE t.workspace_id = ?1 AND t.tx_month = ?2
+         AND COALESCE(NULLIF(UPPER(t.native_currency), 'MMK'), NULLIF(UPPER(t.currency), ''), 'MMK') = ?3`
+    )
+    .bind(wsId, range.month, currency, range.start_date, range.end_date)
+    .first<Record<string, number>>()
+
+  const n = (key: string) => Number(totals?.[key] || 0)
+  const period = { income: n('p_income'), expense: n('p_expense'), saving: n('p_saving'), carry_forward: n('p_carry'), cash_reserve: n('p_reserve') }
+  const cumulative = { income: n('c_income'), expense: n('c_expense'), saving: n('c_saving'), carry_forward: n('c_carry'), cash_reserve: n('c_reserve') }
+
+  const periodNet = period.income - period.expense - period.saving
+  const cumulativeRawNet = cumulative.income - cumulative.expense - cumulative.saving + cumulative.carry_forward
+
+  // Pool envelopes: allocation comes from getPoolsWithBalances (budget_pools +
+  // budget_pool_overrides, and default-pool seeding) so it matches /summary.
+  const monthPools = await getPoolsWithBalances(db, wsId, userId, range.month)
+  const { results: spentRows } = await db
+    .prepare(
+      `SELECT t.pool_id,
+              ${sum(inPeriod, 't.amount_mmk')} AS period_spent,
+              ${sum(upToEnd, 't.amount_mmk')}  AS cumulative_spent
+       FROM transactions t
+       WHERE t.workspace_id = ?1 AND t.tx_month = ?2 AND t.entry_type = 'Expense' AND t.pool_id IS NOT NULL
+         AND COALESCE(NULLIF(UPPER(t.native_currency), 'MMK'), NULLIF(UPPER(t.currency), ''), 'MMK') = ?3
+       GROUP BY t.pool_id`
+    )
+    .bind(wsId, range.month, currency, range.start_date, range.end_date)
+    .all<{ pool_id: number; period_spent: number; cumulative_spent: number }>()
+  const spentByPool = new Map<number, { period: number; cumulative: number }>()
+  for (const r of spentRows || []) spentByPool.set(Number(r.pool_id), { period: Number(r.period_spent || 0), cumulative: Number(r.cumulative_spent || 0) })
+
+  const pools = monthPools.map((p) => {
+    const spent = spentByPool.get(p.id)
+    const allocated = Number(p.allocated_amount || 0)
+    const cumulativeSpent = spent?.cumulative || 0
+    const remaining = allocated - cumulativeSpent
+    const utilizationPct = allocated > 0 ? Math.round((cumulativeSpent / allocated) * 1000) / 10 : 0
+    return {
+      id: p.id,
+      pool_name: p.pool_name,
+      color_tag: p.color_tag,
+      allocated_amount: allocated,
+      period_spent: spent?.period || 0,
+      cumulative_spent: cumulativeSpent,
+      remaining_balance: remaining,
+      utilization_pct: utilizationPct,
+      status: remaining < 0 ? 'over_budget' : utilizationPct >= 80 ? 'warning' : 'healthy',
+    }
+  })
+
+  return {
+    currency,
+    period: range,
+    net_balance_card: {
+      period_net: periodNet,
+      period,
+      cumulative_net: Math.max(0, cumulativeRawNet), // clamped like /summary net_balance
+      cumulative_raw_net: cumulativeRawNet,
+      cumulative,
+    },
+    pools_summary: {
+      total_allocated: pools.reduce((s, p) => s + p.allocated_amount, 0),
+      total_period_spent: pools.reduce((s, p) => s + p.period_spent, 0),
+      total_cumulative_spent: pools.reduce((s, p) => s + p.cumulative_spent, 0),
+      total_remaining: pools.reduce((s, p) => s + p.remaining_balance, 0),
+      pools,
+    },
+  }
+}
+
+app.get('/api/workspaces/:wsId/period-summary', async (c) => {
+  const user = c.get('user')
+  const wsId = c.req.param('wsId')
+  if (!(await hasWorkspaceAccess(c.env.family_expense_portal_db, wsId, user))) return c.json({ error: 'Forbidden' }, 403)
+
+  const granularity = String(c.req.query('granularity') || 'day').toLowerCase()
+  if (granularity !== 'day' && granularity !== 'week') return c.json({ error: "granularity must be 'day' or 'week'" }, 400)
+  const date = String(c.req.query('date') || toMyanmarDateTimeString().slice(0, 10)).trim()
+  if (!isValidDateString(date)) return c.json({ error: 'date must be a valid YYYY-MM-DD' }, 400)
+
+  const result = await getPeriodSummary(c.env.family_expense_portal_db, wsId, user.id, granularity, date)
+  return c.json({ workspace_id: wsId, ...result })
+})
+
 app.get('/api/receipts/*', async (c) => {
   const user = c.get('user')
   const rawKey = c.req.path.replace('/api/receipts/', '')
