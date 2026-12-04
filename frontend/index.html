@@ -7989,7 +7989,7 @@ const apiCache = new Map();
       const catsList = cats || [];
       const maxCat = Math.max(...catsList.map((c) => Number(c.total_mmk || 0)), 1);
       $('categorySummaryBars').innerHTML = catsList.length
-        ? catsList.slice(0, 11).map((c) => `
+        ? catsList.map((c) => `
           <div class="bar-row">
             <div class="bar-meta"><span>${escapeHtml(c.category)} (${escapeHtml(c.entry_type)})</span><span>${fmtNum(c.total_mmk)} ${cur}</span></div>
             <div class="bar-track"><div class="bar-fill ${c.entry_type === 'Income' ? 'inc' : c.entry_type === 'Saving' ? 'sav' : 'exp'}" style="width:${Math.min(100, (Number(c.total_mmk || 0) / maxCat) * 100)}%"></div></div>
@@ -8110,6 +8110,22 @@ const apiCache = new Map();
       }
     }
 
+    // From / To / Exact date pickers only offer days of the selected month.
+    function syncTxDateFilterBounds() {
+      const m = String(state.month || '');
+      if (!/^\d{4}-\d{2}$/.test(m)) return;
+      const [y, mo] = m.split('-').map(Number);
+      const min = `${m}-01`;
+      const max = `${m}-${String(new Date(Date.UTC(y, mo, 0)).getUTCDate()).padStart(2, '0')}`;
+      ['txFromDate', 'txToDate', 'txExactDate'].forEach((id) => {
+        const el = $(id);
+        if (!el) return;
+        el.min = min;
+        el.max = max;
+        if (el.value && (el.value < min || el.value > max)) el.value = ''; // month changed: drop stale date
+      });
+    }
+
     function getFilteredTransactions() {
       const q = ($('txSearch')?.value || '').trim().toLowerCase();
       const t = $('txTypeFilter')?.value || '';
@@ -8213,6 +8229,13 @@ const apiCache = new Map();
       $('txMemberFilter')?.addEventListener('change', onFilterChange);
 
       $('txExactDate')?.addEventListener('change', () => {
+        const exactValue = String($('txExactDate').value || '').trim();
+        const activeMonth = String(state.month || $('monthFilter')?.value || '').trim();
+        if (exactValue && activeMonth && getMonthFromDate(exactValue) !== activeMonth) {
+          $('txExactDate').value = '';
+          toast('Please select date within this month.', 'error');
+          return;
+        }
         if ($('txExactDate').value) {
           if ($('txFromDate')) $('txFromDate').value = '';
           if ($('txToDate')) $('txToDate').value = '';
@@ -8571,6 +8594,7 @@ const apiCache = new Map();
     }
 
     function renderTransactions() {
+      syncTxDateFilterBounds();
       syncTransactionFilterOptions();
       syncBulkTxButtons();
       const cur = state.settings?.currency || 'MMK';
