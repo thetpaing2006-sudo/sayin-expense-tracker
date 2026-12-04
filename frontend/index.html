@@ -1798,7 +1798,7 @@
     .tx-table th:nth-child(2),
     .tx-table td:nth-child(2) {
       position: sticky;
-      left: 34px;
+      left: 44px;
       z-index: 2;
       box-shadow: 2px 0 5px rgba(2, 8, 20, 0.22);
     }
@@ -1806,7 +1806,7 @@
     .tx-table th:nth-child(3),
     .tx-table td:nth-child(3) {
       position: sticky;
-      left: 126px;
+      left: 156px;
       z-index: 2;
       box-shadow: 2px 0 5px rgba(2, 8, 20, 0.22);
     }
@@ -1861,8 +1861,11 @@
     .pool-mgr-table tr { height: 56px; }
     .pool-mgr-table tr.is-dirty-pool { background: rgba(34, 211, 238, 0.12); }
 
-    .tx-table { table-layout: fixed; width: 100%; min-width: 1180px; }
-    .tx-table th, .tx-table td { overflow: hidden; text-overflow: ellipsis; }
+    .tx-table { table-layout: fixed; width: 100%; min-width: 1770px; }
+    .tx-table th, .tx-table td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tx-table td .pill { max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+    .tx-table td:nth-child(5) { text-overflow: clip; }
+    .tx-table td .view-receipt-btn { white-space: nowrap; }
     .tx-table td.tx-edit-cell { padding: 4px 5px; overflow: visible; }
     .tx-table tr { height: 52px; }
     .tx-table tr.is-editing-row { background: rgba(34, 211, 238, 0.12); }
@@ -2286,15 +2289,14 @@
       #toast { left: 10px; right: 10px; bottom: 10px; max-width: none; }
       .tx-table th:nth-child(2),
       .tx-table td:nth-child(2) {
-        left: 30px;
-        width: 86px;
+        left: 44px;
         padding-left: 5px;
         padding-right: 5px;
       }
       .tx-table th:nth-child(3),
       .tx-table td:nth-child(3) {
-        left: 116px;
-        width: 96px;
+        position: static;
+        box-shadow: none;
         padding-left: 5px;
         padding-right: 5px;
       }
@@ -2341,6 +2343,110 @@
       .muted, .label, .sub, .m-lbl, th { color: #475569 !important; }
       .chart-canvas-wrap { height: 220px !important; }
     }
+
+    /* ===== Transactions table — refined look (theme-aware) ===== */
+    .table-wrap.tx-wrap {
+      --tx-bg: #0a1424; --tx-head: #0c1f31; --tx-hover: #0c2132; --tx-edit: #0d2b3c;
+      --tx-line: rgba(148, 163, 184, 0.10); --tx-ink: var(--text);
+      background: var(--tx-bg);
+      border: 1px solid rgba(56, 189, 248, 0.18);
+      border-radius: 18px;
+      box-shadow: 0 18px 40px rgba(2, 8, 20, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      -webkit-backdrop-filter: none; backdrop-filter: none;
+    }
+    [data-theme="light"] .table-wrap.tx-wrap {
+      --tx-bg: #ffffff; --tx-head: #f1f6fb; --tx-hover: #eef7fd; --tx-edit: #e4f3fb;
+      --tx-line: rgba(15, 23, 42, 0.08); --tx-ink: #0f172a;
+      border-color: rgba(15, 23, 42, 0.10);
+      box-shadow: 0 10px 28px rgba(15, 23, 42, 0.08);
+    }
+    .table-wrap.tx-wrap .tx-table { border-collapse: separate; border-spacing: 0; }
+
+    .table-wrap.tx-wrap .tx-table thead th {
+      background: var(--tx-head);
+      color: var(--muted);
+      font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+      padding: 15px 12px;
+      border-bottom: 1px solid rgba(34, 211, 238, 0.22);
+    }
+    .table-wrap.tx-wrap .tx-table tbody td {
+      background: transparent;
+      color: var(--tx-ink);
+      font-size: 13px;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--tx-line);
+    }
+    .table-wrap.tx-wrap .tx-table tbody tr { height: 58px; }
+    .table-wrap.tx-wrap .tx-table tbody tr:last-child td { border-bottom: none; }
+    .table-wrap.tx-wrap .tx-table tbody tr:hover td { background: var(--tx-hover); }
+    .table-wrap.tx-wrap .tx-table tbody tr.is-editing-row td { background: var(--tx-edit); }
+
+    /* Pinned columns: solid, same tone as the panel, so nothing shows through */
+    .table-wrap.tx-wrap .tx-table thead th:nth-child(-n+3) { background: var(--tx-head) !important; color: var(--muted) !important; z-index: 4; box-shadow: none; }
+    .table-wrap.tx-wrap .tx-table tbody td:nth-child(-n+3) { background: var(--tx-bg) !important; color: var(--tx-ink) !important; z-index: 2; box-shadow: none; }
+    .table-wrap.tx-wrap .tx-table tbody tr:hover td:nth-child(-n+3) { background: var(--tx-hover) !important; }
+    .table-wrap.tx-wrap .tx-table tbody tr.is-editing-row td:nth-child(-n+3) { background: var(--tx-edit) !important; }
+    .table-wrap.tx-wrap .tx-table thead th:nth-child(3),
+    .table-wrap.tx-wrap .tx-table tbody td:nth-child(3) { box-shadow: 10px 0 14px -10px rgba(2, 8, 20, 0.55); }
+
+    [data-theme="light"] .table-wrap.tx-wrap .tx-table thead th:nth-child(3),
+    [data-theme="light"] .table-wrap.tx-wrap .tx-table tbody td:nth-child(3) { box-shadow: 10px 0 14px -12px rgba(15, 23, 42, 0.22); }
+    .table-wrap.tx-wrap .tx-table thead th:first-child,
+    .table-wrap.tx-wrap .tx-table tbody td:first-child { padding: 0 0 0 16px; }
+    .tx-wrap input[type="checkbox"] { accent-color: var(--aqua); width: 16px; height: 16px; cursor: pointer; vertical-align: middle; }
+
+    /* Left accent bar by transaction type */
+    .tx-wrap .tx-table tbody td:first-child::before {
+      content: ""; position: absolute; left: 0; top: 11px; bottom: 11px; width: 3px;
+      border-radius: 0 3px 3px 0; background: transparent;
+    }
+    .tx-wrap .tx-table tr.tx-type-Expense td:first-child::before { background: var(--expense); }
+    .tx-wrap .tx-table tr.tx-type-Income td:first-child::before { background: var(--income); }
+    .tx-wrap .tx-table tr.tx-type-Saving td:first-child::before { background: var(--saving); }
+
+    /* Cells */
+    .tx-wrap .tx-date, .tx-wrap .tx-when { font-variant-numeric: tabular-nums; }
+    .tx-wrap .tx-cat { font-weight: 650; }
+    .tx-wrap .tx-pay, .tx-wrap .tx-notes, .tx-wrap .tx-when { color: var(--muted) !important; }
+    .tx-wrap .tx-when { font-size: 12px; }
+
+    .tx-member { display: inline-flex; align-items: center; gap: 9px; max-width: 100%; min-width: 0; vertical-align: middle; }
+    .tx-avatar {
+      flex: 0 0 26px; width: 26px; height: 26px; border-radius: 50%;
+      display: inline-grid; place-items: center;
+      font-size: 11px; font-weight: 800; color: var(--primary-ink);
+      background: linear-gradient(135deg, var(--aqua), var(--emerald));
+    }
+    .tx-member-name { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+
+    .tx-wrap .tx-table td .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 3px 11px; font-size: 11px; letter-spacing: 0.02em; max-width: 100%; vertical-align: middle;
+    }
+    .tx-wrap .tx-table td .pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
+    .tx-wrap .tx-table td .pill.Pool {
+      display: inline-block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 3px 12px;
+    }
+    .tx-wrap .tx-table td .pill.Pool::before { display: none; }
+
+    .tx-wrap .tx-table th:nth-child(7), .tx-wrap .tx-table td.tx-amt { text-align: right; padding-right: 20px; }
+    .tx-wrap .tx-amt { font-variant-numeric: tabular-nums; }
+    .tx-wrap .tx-amt strong { font-size: 14px; font-weight: 800; }
+    .tx-wrap .tx-amt small { color: var(--muted); font-size: 10.5px; font-weight: 600; margin-left: 4px; }
+    .tx-wrap .tx-type-Expense .tx-amt strong { color: var(--expense); }
+    .tx-wrap .tx-type-Income .tx-amt strong { color: var(--income); }
+    .tx-wrap .tx-type-Saving .tx-amt strong { color: var(--saving); }
+
+    .table-wrap.tx-wrap .tx-table td button.small {
+      min-height: 30px; padding: 4px 13px; font-size: 12px; font-weight: 650; border-radius: 999px; white-space: nowrap;
+    }
+    .tx-wrap .view-receipt-btn { background: transparent; border: 1px dashed rgba(34, 211, 238, 0.45); color: var(--aqua); box-shadow: none; }
+    .tx-wrap .view-receipt-btn.has-receipt { border-style: solid; background: rgba(34, 211, 238, 0.12); }
+    .tx-wrap .view-receipt-btn:hover { background: rgba(34, 211, 238, 0.18); }
+    .tx-wrap .tx-table button.danger { background: transparent; border: 1px solid rgba(251, 113, 133, 0.45); color: var(--expense); box-shadow: none; }
+    .tx-wrap .tx-table button.danger:hover { background: rgba(251, 113, 133, 0.14); }
+
+    .tx-wrap .tx-table td[colspan] { padding: 40px 16px; text-align: center; }
   </style>
   <link rel="stylesheet" href="./refinements.css" />
 </head>
@@ -2958,21 +3064,21 @@
                 <button type="button" class="hidden" id="txLocalCancelBtn" onclick="toggleBulkEditTx(false)">Cancel</button>
               </div>
 
-              <div class="table-wrap">
+              <div class="table-wrap tx-wrap">
                 <table class="tx-table">
                   <colgroup>
-                    <col style="width: 34px;" />
-                    <col style="width: 92px;" />
-                    <col style="width: 114px;" />
-                    <col style="width: 115px;" />
-                    <col style="width: 88px;" />
-                    <col style="width: 145px;" />
-                    <col style="width: 105px;" />
-                    <col style="width: 96px;" />
-                    <col style="width: 130px;" />
-                    <col style="width: 64px;" />
-                    <col style="width: 165px;" />
-                    <col style="width: 118px;" />
+                    <col style="width: 44px;" />
+                    <col style="width: 112px;" />
+                    <col style="width: 160px;" />
+                    <col style="width: 200px;" />
+                    <col style="width: 112px;" />
+                    <col style="width: 220px;" />
+                    <col style="width: 170px;" />
+                    <col style="width: 120px;" />
+                    <col style="width: 190px;" />
+                    <col style="width: 138px;" />
+                    <col style="width: 200px;" />
+                    <col style="width: 104px;" />
                   </colgroup>
                   <thead>
                     <tr>
@@ -8357,6 +8463,15 @@ const apiCache = new Map();
       });
     }
 
+    function txAmountSign(r) {
+      const type = String(r?.entry_type || '');
+      const withdrawal = type === 'Saving' && String(r?.category || '').trim().toLowerCase() === 'saving withdrawal';
+      return type === 'Income' || withdrawal ? '+' : '−';
+    }
+    function txMemberInitial(name) {
+      return (Array.from(String(name || '').trim())[0] || '?').toUpperCase();
+    }
+
     function renderTransactions() {
       syncTransactionFilterOptions();
       syncBulkTxButtons();
@@ -8393,21 +8508,18 @@ const apiCache = new Map();
               `;
             }
             return `
-              <tr data-tx-id="${rowId}">
+              <tr data-tx-id="${rowId}" class="tx-row tx-type-${escapeHtml(r.entry_type)}">
                 <td><input type="checkbox" class="tx-row-cb" ${isChecked ? 'checked' : ''} onchange="toggleSelectTx(${rowId}, this.checked)" /></td>
-                <td>${escapeHtml(displayDate)}</td>
-                <td>${escapeHtml(r.category)}</td>
-                <td>${escapeHtml(r.member_name)}</td>
+                <td class="tx-date">${escapeHtml(displayDate)}</td>
+                <td class="tx-cat" title="${escapeHtml(r.category)}">${escapeHtml(r.category)}</td>
+                <td><span class="tx-member" title="${escapeHtml(r.member_name)}"><span class="tx-avatar" aria-hidden="true">${escapeHtml(txMemberInitial(r.member_name))}</span><span class="tx-member-name">${escapeHtml(r.member_name)}</span></span></td>
                 <td><span class="pill ${escapeHtml(r.entry_type)}">${escapeHtml(r.entry_type)}</span></td>
-                <td>${r.pool_name ? `<span class="pill Pool">${escapeHtml(r.pool_name)}</span>` : '<span class="muted">General</span>'}</td>
-                <td>
-                  <strong>${fmtNum(r.amount_mmk)}</strong> ${escapeHtml(getTransactionCurrency(r))}
-
-                </td>
-                <td>${escapeHtml(r.payment_method || '-')}</td>
-                <td>${escapeHtml(r.notes || '-')}</td>
-                <td><button type="button" class="small view-receipt-btn" data-tx-id="${rowId}" data-receipt-key="${escapeHtml(r.receipt_key || '')}">${r.receipt_key ? 'View' : 'Add Receipt'}</button></td>
-                <td title="${escapeHtml(displayDateTime)}">${escapeHtml(displayDateTime)}</td>
+                <td>${r.pool_name ? `<span class="pill Pool" title="${escapeHtml(r.pool_name)}">${escapeHtml(r.pool_name)}</span>` : '<span class="muted">General</span>'}</td>
+                <td class="tx-amt"><strong>${txAmountSign(r)}${fmtNum(r.amount_mmk)}</strong><small>${escapeHtml(getTransactionCurrency(r))}</small></td>
+                <td class="tx-pay">${escapeHtml(r.payment_method || '-')}</td>
+                <td class="tx-notes" title="${escapeHtml(r.notes || '')}">${escapeHtml(r.notes || '-')}</td>
+                <td><button type="button" class="small view-receipt-btn${r.receipt_key ? ' has-receipt' : ''}" data-tx-id="${rowId}" data-receipt-key="${escapeHtml(r.receipt_key || '')}">${r.receipt_key ? 'View' : 'Add Receipt'}</button></td>
+                <td class="tx-when" title="${escapeHtml(displayDateTime)}">${escapeHtml(displayDateTime)}</td>
                 <td><button type="button" class="small danger" onclick="deleteTx(${rowId})">Delete</button></td>
               </tr>
             `;
