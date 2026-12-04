@@ -8134,7 +8134,19 @@ const apiCache = new Map();
         renderTransactions();
       });
 
-      const onRangeChange = () => {
+      const onRangeChange = (event) => {
+        const input = event?.currentTarget;
+        const selectedDate = String(input?.value || '').trim();
+        const selectedMonth = String(state.month || $('monthFilter')?.value || '').trim();
+
+        // From Date and To Date must stay within the month selected above.
+        // Validate immediately when the native date picker value changes.
+        if (selectedDate && selectedMonth && getMonthFromDate(selectedDate) !== selectedMonth) {
+          input.value = '';
+          toast('Please select a date within the selected month.', 'error');
+          return;
+        }
+
         if (($('txFromDate')?.value || $('txToDate')?.value) && $('txExactDate')?.value) {
           $('txExactDate').value = '';
         }
