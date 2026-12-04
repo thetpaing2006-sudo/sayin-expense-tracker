@@ -3851,7 +3851,10 @@
           String(tx?.payment_method || '').trim().toLowerCase(),
           String(tx?.notes || '').trim()
         ].join('|');
-        const keys = hasId ? [`id:${String(id).trim()}`, `shape:${shape}`] : [`shape:${shape}`];
+        // Rows with an id are unique by id. Two real transactions can share the same
+        // date/amount/notes (e.g. two identical 20,000 payments), so shape is only a
+        // fallback for rows that have no id.
+        const keys = hasId ? [`id:${String(id).trim()}`] : [`shape:${shape}`];
         if (keys.some((key) => seen.has(key))) continue;
         keys.forEach((key) => seen.add(key));
         out.push(tx);
