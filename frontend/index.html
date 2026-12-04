@@ -7989,7 +7989,7 @@ const apiCache = new Map();
       const catsList = cats || [];
       const maxCat = Math.max(...catsList.map((c) => Number(c.total_mmk || 0)), 1);
       $('categorySummaryBars').innerHTML = catsList.length
-        ? catsList.slice(0, 8).map((c) => `
+        ? catsList.slice(0, 10).map((c) => `
           <div class="bar-row">
             <div class="bar-meta"><span>${escapeHtml(c.category)} (${escapeHtml(c.entry_type)})</span><span>${fmtNum(c.total_mmk)} ${cur}</span></div>
             <div class="bar-track"><div class="bar-fill ${c.entry_type === 'Income' ? 'inc' : c.entry_type === 'Saving' ? 'sav' : 'exp'}" style="width:${Math.min(100, (Number(c.total_mmk || 0) / maxCat) * 100)}%"></div></div>
