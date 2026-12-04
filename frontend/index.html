@@ -2449,6 +2449,22 @@
     .tx-wrap .tx-table td[colspan] { padding: 40px 16px; text-align: center; }
   </style>
   <link rel="stylesheet" href="./refinements.css" />
+
+<style>
+.wallet-page-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.wallet-history-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:18px}
+.wallet-history-summary .kpi{min-width:0}
+.wallet-history-toolbar{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:12px;margin-bottom:16px}
+.wallet-history-toolbar>div{min-width:0}.wallet-history-toolbar input,.wallet-history-toolbar select{width:100%;box-sizing:border-box}
+.wallet-history-table-wrap{overflow-x:auto}.wallet-history-table-wrap table{min-width:650px}
+.wallet-history-table-wrap tbody tr{cursor:pointer}.wallet-history-table-wrap tbody tr:hover{background:var(--surface-2,rgba(127,127,127,.08))}
+.wallet-history-pagination{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px}
+.wallet-movement-detail{margin-top:16px;padding:14px;border:1px solid var(--border,rgba(127,127,127,.2));border-radius:12px}
+.wallet-card-recent{margin-top:10px;padding-top:9px;border-top:1px solid var(--border,rgba(127,127,127,.18));font-size:12px}
+.wallet-card-recent-row{display:flex;justify-content:space-between;gap:10px;padding:4px 0}.wallet-card-recent-row span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wallet-view-all{margin-top:9px}
+@media(max-width:760px){.wallet-history-toolbar{grid-template-columns:1fr 1fr}.wallet-history-summary{grid-template-columns:1fr}.wallet-history-pagination{align-items:flex-start;flex-direction:column}}
+</style>
 </head>
 <body>
   <div class="container">
@@ -2593,6 +2609,7 @@
         <div class="main-content">
 
           <section id="tab-wallet" class="hidden">
+            <div id="walletOverviewView">
             <div class="card">
               <div class="dash-header-bar" style="align-items:center; margin-bottom:12px;">
                 <div class="dash-title-zone"><h2>Wallets & Reconciliation</h2><p class="muted">လက်တွေ့ Cash၊ Bank နှင့် e-wallet balance များကို Income/Pool စာရင်းနှင့် သီးခြားစီ ထိန်းသိမ်းစစ်ဆေးရန်။</p></div>
@@ -2638,6 +2655,25 @@
               <p class="muted" style="font-size:12px;margin-bottom:0;">အကောင့်အချင်းချင်း လွှဲပြောင်းမှုကို Income/Expense အဖြစ်မသတ်မှတ်ဘဲ Wallet နှစ်ခုကြားသာ ရွှေ့ပေးသည်။ Currency တူရမည်။</p>
             </div>
             <div class="card"><h3 id="walletActivityTitle">Selected Wallet Activity</h3><div class="table-wrap"><table><thead><tr><th>Date</th><th>Account</th><th>Activity</th><th>Amount</th><th>By</th></tr></thead><tbody id="walletHistoryBody"></tbody></table></div><div id="walletHistoryEmpty" class="muted">Choose “Details” on a wallet to load activity.</div></div>
+            </div>
+            <div id="walletHistoryPage" class="hidden">
+              <div class="card">
+                <div class="wallet-page-heading"><div><button type="button" class="small" id="walletBackBtn">← Back to Wallets</button><h2 id="walletHistoryTitle" style="margin:12px 0 4px;">Wallet History</h2><p class="muted" id="walletHistorySubtitle" style="margin:0;">Full wallet transaction history</p></div><button type="button" class="small" id="walletHistoryRefreshBtn">Refresh</button></div>
+                <div class="wallet-history-summary" id="walletHistorySummary"></div>
+              </div>
+              <div class="card">
+                <div class="wallet-history-toolbar">
+                  <div><label for="walletHistorySearch">Search</label><input id="walletHistorySearch" type="search" placeholder="Search description or transaction type…" /></div>
+                  <div><label for="walletHistoryType">Type</label><select id="walletHistoryType"><option value="">All types</option></select></div>
+                  <div><label for="walletHistoryFrom">From date</label><input id="walletHistoryFrom" type="date" /></div>
+                  <div><label for="walletHistoryTo">To date</label><input id="walletHistoryTo" type="date" /></div>
+                </div>
+                <div class="table-wrap wallet-history-table-wrap"><table><thead><tr><th>Date &amp; Time</th><th>Type / Description</th><th>Amount</th><th>Balance after</th></tr></thead><tbody id="walletHistoryRows"></tbody></table></div>
+                <div id="walletHistoryNoRows" class="muted" style="padding:14px 0;">No transactions found.</div>
+                <div class="wallet-history-pagination"><span id="walletHistoryPageInfo" class="muted"></span><div><button type="button" class="small" id="walletHistoryPrev">Previous</button> <button type="button" class="small" id="walletHistoryNext">Next</button></div></div>
+                <div id="walletMovementDetail" class="wallet-movement-detail hidden"></div>
+              </div>
+            </div>
           </section>
 
           <!-- Homepage Hub Tab -->
@@ -4685,11 +4721,60 @@ const apiCache = new Map();
       const list = Array.isArray(rows) ? rows : []
       host.innerHTML = list.length ? `<div class="wallet-history-list">${list.slice(0, 12).map((r) => `<div class="wallet-history-item"><span>${escapeHtml(r.reconciled_at || r.created_at || r.date || '')}</span><strong>${fmtNum(r.counted_balance ?? r.actual_balance ?? 0)} ${escapeHtml(currency)}</strong><span class="${Number(r.variance || 0) < 0 ? 'exp' : Number(r.variance || 0) > 0 ? 'inc' : 'muted'}">Variance ${Number(r.variance || 0) >= 0 ? '+' : ''}${fmtNum(r.variance || 0)}</span></div>`).join('')}</div>` : '<div class="muted">No reconciliation history yet.</div>'
     }
+    function walletMovementDate(r) { return String(r.activity_date || r.created_at || r.date || '').slice(0, 19) }
+    function walletMovementType(r) { return String(r.movement_type || r.activity_type || r.type || 'Activity') }
+    function walletMovementDescription(r) { return String(r.activity_description || r.description || r.notes || r.note || walletMovementType(r)) }
+    function walletMovementBalance(r) { const v = r.balance_after ?? r.running_balance ?? r.wallet_balance_after ?? r.balance_after_transaction; return v === null || v === undefined || v === '' ? null : Number(v) }
     function renderWalletDetailData(detailHost, wallet, movements, reconciliations) {
-      const rows = (Array.isArray(movements) ? movements : []).slice().sort((a, b) => String(b.activity_date || b.created_at || '').localeCompare(String(a.activity_date || a.created_at || ''))).slice(0, 40)
-      detailHost.innerHTML = `<div class="wallet-detail-columns"><div><strong>Movements</strong>${rows.length ? `<div class="wallet-history-list">${rows.map((r) => `<div class="wallet-history-item"><span>${escapeHtml(r.activity_date || r.created_at || '')}</span><span>${escapeHtml(r.activity_description || r.movement_type || '')}</span><strong class="${Number(r.amount) < 0 ? 'exp' : 'inc'}">${Number(r.amount) >= 0 ? '+' : ''}${fmtNum(r.amount)} ${escapeHtml(r.currency || wallet.currency)}</strong></div>`).join('')}</div>` : '<div class="muted">No movements yet.</div>'}</div><div><strong>Reconciliation history</strong><div data-wallet-reconciliation-history></div></div></div>`
+      const rows = (Array.isArray(movements) ? movements : []).slice().sort((a, b) => walletMovementDate(b).localeCompare(walletMovementDate(a)))
+      const preview = rows.slice(0, 4)
+      detailHost.innerHTML = `<div class="wallet-detail-columns"><div><strong>Recent transactions</strong>${preview.length ? `<div class="wallet-history-list">${preview.map((r) => `<div class="wallet-history-item"><span>${escapeHtml(walletMovementDate(r))}</span><span>${escapeHtml(walletMovementDescription(r))}</span><strong class="${Number(r.amount) < 0 ? 'exp' : 'inc'}">${Number(r.amount) >= 0 ? '+' : ''}${fmtNum(r.amount)} ${escapeHtml(r.currency || wallet.currency)}</strong></div>`).join('')}</div>` : '<div class="muted">No movements yet.</div>'}<button type="button" class="small wallet-view-all" data-wallet-view-all="${Number(wallet.id)}">View all transactions (${rows.length}) →</button></div><div><strong>Reconciliation history</strong><div data-wallet-reconciliation-history></div></div></div>`
       renderWalletReconciliationHistory(detailHost.querySelector('[data-wallet-reconciliation-history]'), reconciliations, wallet.currency)
     }
+    let activeWalletHistoryId = null, walletHistoryPageNumber = 1, walletHistoryFilteredRows = []
+    const WALLET_HISTORY_PAGE_SIZE = 20
+    function openWalletHistory(walletId) {
+      const wallet = (state.wallets || []).find(w => Number(w.id) === Number(walletId)); if (!wallet) return
+      activeWalletHistoryId = Number(walletId); walletHistoryPageNumber = 1
+      $('walletOverviewView')?.classList.add('hidden'); $('walletHistoryPage')?.classList.remove('hidden')
+      $('walletHistoryTitle').textContent = wallet.account_name + ' — Transaction History'
+      $('walletHistorySubtitle').textContent = `${wallet.account_type || 'Wallet'}${wallet.owner_name ? ' · ' + wallet.owner_name : ''} · ${wallet.currency}`
+      $('walletHistorySearch').value = ''; $('walletHistoryType').innerHTML = '<option value="">All types</option>'
+      $('walletHistoryFrom').value = ''; $('walletHistoryTo').value = ''; $('walletMovementDetail').classList.add('hidden')
+      const cached = walletDetailCache.get(String(walletId))
+      if (cached) renderWalletHistoryPage(wallet, cached.movements || [])
+      else $('walletHistoryRows').innerHTML = '<tr><td colspan="4" class="muted">Loading transaction history…</td></tr>'
+      const host = document.createElement('div')
+      loadWalletDetails(walletId, host, wallet).then(() => {
+        const latest = walletDetailCache.get(String(walletId)); if (latest && activeWalletHistoryId === Number(walletId)) renderWalletHistoryPage(wallet, latest.movements || [])
+      })
+    }
+    function renderWalletHistoryPage(wallet, movements) {
+      const all = (Array.isArray(movements) ? movements : []).slice().sort((a,b) => walletMovementDate(b).localeCompare(walletMovementDate(a)))
+      const types = [...new Set(all.map(walletMovementType))].sort()
+      const typeEl = $('walletHistoryType'), selectedType = typeEl.value
+      typeEl.innerHTML = '<option value="">All types</option>' + types.map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('')
+      if (types.includes(selectedType)) typeEl.value = selectedType
+      const totalAdded = all.filter(r => Number(r.amount) > 0).reduce((a,r) => a + Number(r.amount),0)
+      const totalSpent = Math.abs(all.filter(r => Number(r.amount) < 0).reduce((a,r) => a + Number(r.amount),0))
+      $('walletHistorySummary').innerHTML = `<div class="kpi"><div class="label">Current balance</div><div class="val">${fmtNum(wallet.actual_balance)} ${escapeHtml(wallet.currency)}</div></div><div class="kpi inc-border"><div class="label">Total added · history</div><div class="val inc">${fmtNum(totalAdded)} ${escapeHtml(wallet.currency)}</div></div><div class="kpi exp-border"><div class="label">Total spent · history</div><div class="val exp">${fmtNum(totalSpent)} ${escapeHtml(wallet.currency)}</div></div>`
+      const q = $('walletHistorySearch').value.trim().toLowerCase(), type = typeEl.value, from = $('walletHistoryFrom').value, to = $('walletHistoryTo').value
+      walletHistoryFilteredRows = all.filter(r => { const date = walletMovementDate(r).slice(0,10); const text = `${walletMovementType(r)} ${walletMovementDescription(r)}`.toLowerCase(); return (!q || text.includes(q)) && (!type || walletMovementType(r) === type) && (!from || date >= from) && (!to || date <= to) })
+      const pages = Math.max(1, Math.ceil(walletHistoryFilteredRows.length / WALLET_HISTORY_PAGE_SIZE)); walletHistoryPageNumber = Math.min(walletHistoryPageNumber, pages)
+      const start = (walletHistoryPageNumber - 1) * WALLET_HISTORY_PAGE_SIZE, rows = walletHistoryFilteredRows.slice(start, start + WALLET_HISTORY_PAGE_SIZE)
+      $('walletHistoryRows').innerHTML = rows.map((r, i) => { const amount = Number(r.amount || 0), balance = walletMovementBalance(r); const index = start + i; return `<tr data-wallet-movement-index="${index}"><td>${escapeHtml(walletMovementDate(r))}</td><td><strong>${escapeHtml(walletMovementType(r))}</strong><div class="muted">${escapeHtml(walletMovementDescription(r))}</div></td><td class="${amount < 0 ? 'exp' : 'inc'}">${amount >= 0 ? '+' : ''}${fmtNum(amount)} ${escapeHtml(r.currency || wallet.currency)}</td><td>${balance === null ? '—' : `${fmtNum(balance)} ${escapeHtml(r.currency || wallet.currency)}`}</td></tr>` }).join('')
+      $('walletHistoryNoRows').classList.toggle('hidden', rows.length > 0)
+      $('walletHistoryPageInfo').textContent = walletHistoryFilteredRows.length ? `Showing ${start + 1}–${start + rows.length} of ${walletHistoryFilteredRows.length}` : '0 transactions'
+      $('walletHistoryPrev').disabled = walletHistoryPageNumber <= 1; $('walletHistoryNext').disabled = walletHistoryPageNumber >= pages
+    }
+    function refreshWalletHistoryFilters() { const wallet = (state.wallets || []).find(w => Number(w.id) === activeWalletHistoryId), cached = walletDetailCache.get(String(activeWalletHistoryId)); if (wallet && cached) { walletHistoryPageNumber = 1; renderWalletHistoryPage(wallet, cached.movements || []) } }
+    $('walletBackBtn')?.addEventListener('click', () => { $('walletHistoryPage')?.classList.add('hidden'); $('walletOverviewView')?.classList.remove('hidden'); activeWalletHistoryId = null })
+    $('walletHistoryRefreshBtn')?.addEventListener('click', async () => { if (!activeWalletHistoryId) return; walletDetailCache.delete(String(activeWalletHistoryId)); const id = activeWalletHistoryId; openWalletHistory(id) })
+    ;['walletHistorySearch','walletHistoryType','walletHistoryFrom','walletHistoryTo'].forEach(id => $(id)?.addEventListener('input', refreshWalletHistoryFilters))
+    $('walletHistoryPrev')?.addEventListener('click', () => { if (walletHistoryPageNumber > 1) { walletHistoryPageNumber--; refreshWalletHistoryFilters() } })
+    $('walletHistoryNext')?.addEventListener('click', () => { walletHistoryPageNumber++; refreshWalletHistoryFilters() })
+    $('walletHistoryRows')?.addEventListener('click', (event) => { const tr = event.target.closest('tr[data-wallet-movement-index]'); if (!tr) return; const r = walletHistoryFilteredRows[Number(tr.dataset.walletMovementIndex)]; if (!r) return; const wallet = (state.wallets || []).find(w => Number(w.id) === activeWalletHistoryId); const balance = walletMovementBalance(r); const host = $('walletMovementDetail'); host.classList.remove('hidden'); host.innerHTML = `<strong>Transaction details</strong><div class="wallet-detail-columns" style="margin-top:10px"><div><span class="muted">Transaction ID</span><div>${escapeHtml(r.id ?? r.movement_id ?? '—')}</div><span class="muted">Date &amp; Time</span><div>${escapeHtml(walletMovementDate(r))}</div><span class="muted">Type</span><div>${escapeHtml(walletMovementType(r))}</div></div><div><span class="muted">Amount</span><div class="${Number(r.amount) < 0 ? 'exp' : 'inc'}">${Number(r.amount) >= 0 ? '+' : ''}${fmtNum(r.amount)} ${escapeHtml(r.currency || wallet?.currency || '')}</div><span class="muted">Description / Note</span><div>${escapeHtml(walletMovementDescription(r))}</div><span class="muted">Wallet balance after transaction</span><div>${balance === null ? 'Not provided by API' : `${fmtNum(balance)} ${escapeHtml(r.currency || wallet?.currency || '')}`}</div></div></div>` })
+
     async function loadWalletDetails(walletId, detailHost, wallet) {
       const cacheKey = String(walletId), cached = walletDetailCache.get(cacheKey)
       if (cached && Date.now() - cached.loadedAt < 15000) { renderWalletDetailData(detailHost, wallet, cached.movements, cached.reconciliations); return }
@@ -4735,9 +4820,10 @@ const apiCache = new Map();
       total.innerHTML = `<div class="kpi inc-border"><div class="label">Dashboard Available Balance</div><div class="val inc">${fmtNum(dashAvailable)} ${escapeHtml(baseCur)}</div><div class="sub">Income − Expense + Carry − Saving · ${escapeHtml(walletVm.periodLabel || state.month || '')}</div></div>${currencyCards}<div class="kpi"><div class="label">Difference</div><div class="val ${walletDiff < 0 ? 'exp' : walletDiff > 0 ? 'inc' : ''}">${walletDiff >= 0 ? '+' : ''}${fmtNum(walletDiff)} ${escapeHtml(baseCur)}</div><div class="sub">Actual wallet total − dashboard available</div></div>`
       cards.innerHTML = wallets.map((w) => {
         const counted = w.last_counted_balance, variance = w.last_variance, safeId = Number(w.id)
-        return `<details class="pool-card wallet-card" data-wallet-details="${safeId}"><summary class="wallet-card-summary"><div class="pool-header"><div><div class="pool-title">${escapeHtml(w.account_name)}</div><div class="muted" style="font-size:12px;">${escapeHtml(w.account_type)}${w.owner_name ? ` · ${escapeHtml(w.owner_name)}` : ''}${walletPaymentFallback(w) ? ` · ${escapeHtml(walletPaymentFallback(w))}` : ''}</div></div><span class="mini-badge">${escapeHtml(w.currency)}</span></div><div class="pool-metrics"><div><span class="m-lbl">Tracked balance</span><strong class="rem-ok">${fmtNum(w.actual_balance)} ${escapeHtml(w.currency)}</strong></div><div><span class="m-lbl">Last counted actual</span><strong>${counted === null || counted === undefined ? 'Not yet' : `${fmtNum(counted)} ${escapeHtml(w.currency)}`}</strong></div></div><div class="wallet-card-variance"><span>Last variance</span><strong class="${Number(variance || 0) < 0 ? 'exp' : Number(variance || 0) > 0 ? 'inc' : 'muted'}">${variance === null || variance === undefined ? '—' : `${Number(variance) >= 0 ? '+' : ''}${fmtNum(variance)} ${escapeHtml(w.currency)}`}</strong></div><span class="wallet-details-toggle">Details <span aria-hidden="true">⌄</span></span></summary><div class="wallet-detail-panel">${walletEditPanel(w)}<form class="wallet-reconcile-form" data-wallet-id="${safeId}"><label>Counted balance now (${escapeHtml(w.currency)})</label><input name="counted_balance" type="number" min="0" step="0.01" required value="${Number(counted ?? w.actual_balance ?? 0)}"/><div class="wallet-variance-preview" data-wallet-variance-preview>Computed variance preview: —</div><input name="notes" maxlength="500" placeholder="Optional note (cash count / statement date)" style="margin-top:6px;"/><button class="small primary" type="submit" style="margin-top:8px;">Reconcile</button></form><div class="wallet-on-demand-history" data-wallet-history="${safeId}"><div class="muted">Open Details to load movements and reconciliation history.</div></div></div></details>`
+        return `<details class="pool-card wallet-card" data-wallet-details="${safeId}"><summary class="wallet-card-summary"><div class="pool-header"><div><div class="pool-title">${escapeHtml(w.account_name)}</div><div class="muted" style="font-size:12px;">${escapeHtml(w.account_type)}${w.owner_name ? ` · ${escapeHtml(w.owner_name)}` : ''}${walletPaymentFallback(w) ? ` · ${escapeHtml(walletPaymentFallback(w))}` : ''}</div></div><span class="mini-badge">${escapeHtml(w.currency)}</span></div><div class="pool-metrics"><div><span class="m-lbl">Tracked balance</span><strong class="rem-ok">${fmtNum(w.actual_balance)} ${escapeHtml(w.currency)}</strong></div><div><span class="m-lbl">Last counted actual</span><strong>${counted === null || counted === undefined ? 'Not yet' : `${fmtNum(counted)} ${escapeHtml(w.currency)}`}</strong></div></div><div class="wallet-card-variance"><span>Last variance</span><strong class="${Number(variance || 0) < 0 ? 'exp' : Number(variance || 0) > 0 ? 'inc' : 'muted'}">${variance === null || variance === undefined ? '—' : `${Number(variance) >= 0 ? '+' : ''}${fmtNum(variance)} ${escapeHtml(w.currency)}`}</strong></div><span class="wallet-details-toggle">Details <span aria-hidden="true">⌄</span></span></summary><div class="wallet-detail-panel">${walletEditPanel(w)}<button type="button" class="small wallet-view-all" data-wallet-view-all="${safeId}">View all transactions →</button><form class="wallet-reconcile-form" data-wallet-id="${safeId}"><label>Counted balance now (${escapeHtml(w.currency)})</label><input name="counted_balance" type="number" min="0" step="0.01" required value="${Number(counted ?? w.actual_balance ?? 0)}"/><div class="wallet-variance-preview" data-wallet-variance-preview>Computed variance preview: —</div><input name="notes" maxlength="500" placeholder="Optional note (cash count / statement date)" style="margin-top:6px;"/><button class="small primary" type="submit" style="margin-top:8px;">Reconcile</button></form><div class="wallet-on-demand-history" data-wallet-history="${safeId}"><div class="muted">Open Details to load movements and reconciliation history.</div></div></div></details>`
       }).join('')
       $('walletEmpty')?.classList.toggle('hidden', wallets.length > 0)
+      cards.querySelectorAll('[data-wallet-view-all]').forEach(btn => btn.addEventListener('click', (event) => { event.preventDefault(); event.stopPropagation(); openWalletHistory(Number(btn.dataset.walletViewAll)) }))
       cards.querySelectorAll('details[data-wallet-details]').forEach((detail) => {
         const id = Number(detail.dataset.walletDetails), wallet = wallets.find((w) => Number(w.id) === id), panel = detail.querySelector('[data-wallet-history]')
         detail.addEventListener('toggle', () => { if (detail.open && wallet && panel) loadWalletDetails(id, panel, wallet) })
@@ -8134,19 +8220,7 @@ const apiCache = new Map();
         renderTransactions();
       });
 
-      const onRangeChange = (event) => {
-        const input = event?.currentTarget;
-        const selectedDate = String(input?.value || '').trim();
-        const selectedMonth = String(state.month || $('monthFilter')?.value || '').trim();
-
-        // From Date and To Date must stay within the month selected above.
-        // Validate immediately when the native date picker value changes.
-        if (selectedDate && selectedMonth && getMonthFromDate(selectedDate) !== selectedMonth) {
-          input.value = '';
-          toast('Please select a date within the selected month.', 'error');
-          return;
-        }
-
+      const onRangeChange = () => {
         if (($('txFromDate')?.value || $('txToDate')?.value) && $('txExactDate')?.value) {
           $('txExactDate').value = '';
         }
