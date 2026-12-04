@@ -3760,6 +3760,7 @@
       wsId: localStorage.getItem(STORAGE_KEYS.wsId) || '',
       month: getLocalMonthStr(),
       anchorDate: getLocalIsoDate(),
+      periodSummary: null, // { key, data } from GET /period-summary (Day/Week only)
       periodMode: VALID_PERIOD_MODES.includes(savedPeriodMode) ? savedPeriodMode : 'monthly',
       soundEnabled: localStorage.getItem(STORAGE_KEYS.sound) !== 'off',
       settings: null,
@@ -4220,6 +4221,66 @@
       }
     }
 
+    // ---- Day / Week: Remaining Pool Balance + Net Balance cards share ONE endpoint ----
+    let periodSummarySeq = 0;
+    function periodSummaryKey() {
+      return `${state.wsId}|${state.periodMode}|${normalizeIsoDate(state.anchorDate) || ''}`;
+    }
+    function getActivePeriodSummary() {
+      const mode = state.periodMode;
+      if (mode !== 'day' && mode !== 'week') return null;
+      const ps = state.periodSummary;
+      return ps && ps.key === periodSummaryKey() ? ps.data : null;
+    }
+    async function loadPeriodSummary() {
+      const mode = state.periodMode;
+      const date = normalizeIsoDate(state.anchorDate);
+      if (!state.wsId || !date || (mode !== 'day' && mode !== 'week')) { state.periodSummary = null; return; }
+      const key = periodSummaryKey();
+      const seq = ++periodSummarySeq;
+      try {
+        const data = await apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/period-summary?granularity=${mode}&date=${encodeURIComponent(date)}`);
+        if (seq !== periodSummarySeq) return; // a newer request superseded this one
+        state.periodSummary = { key, data };
+      } catch (err) {
+        if (seq !== periodSummarySeq) return;
+        state.periodSummary = null; // dashboard falls back to the client-side calculation
+        console.warn('period-summary failed', err);
+      }
+    }
+    function applyPeriodSummaryToKpis(ps, cur, modeSuffix) {
+      const pools = ps.pools_summary || {};
+      const card = ps.net_balance_card || {};
+      const range = ps.period || {};
+      const rangeText = range.start_date === range.end_date ? range.end_date : `${range.start_date} ~ ${range.end_date}`;
+
+      // Remaining Pool Balance (as of period end) = Pool Allocated − cumulative Expense up to end_date
+      const remaining = Number(pools.total_remaining || 0);
+      if ($('kpiPoolRemLabel')) $('kpiPoolRemLabel').textContent = `Remaining Pool Balance (${cur}) ${modeSuffix}`;
+      if ($('kpiPoolRemaining')) {
+        $('kpiPoolRemaining').textContent = `${fmtNum(remaining)} ${cur}`;
+        $('kpiPoolRemaining').className = `val ${remaining < 0 ? 'exp' : remaining === 0 ? 'warn' : 'inc'}`;
+      }
+      if ($('kpiPoolRemSub')) {
+        $('kpiPoolRemSub').textContent = `As of ${range.end_date} · Allocated ${fmtNum(pools.total_allocated)} − Spent MTD ${fmtNum(pools.total_cumulative_spent)} · Pool spent this period ${fmtNum(pools.total_period_spent)} ${cur}`;
+      }
+      if ($('kpiPoolRemTag')) {
+        $('kpiPoolRemTag').textContent = remaining < 0 ? 'Over Budget' : 'Safe';
+        $('kpiPoolRemTag').className = remaining < 0 ? 'kpi-tag over' : 'kpi-tag safe';
+      }
+
+      // Net Balance Card: period net (headline) + month-to-date cumulative net
+      const periodNet = Number(card.period_net || 0);
+      if ($('kpiNetBalanceLabel')) $('kpiNetBalanceLabel').textContent = `Net Balance ${modeSuffix} (${cur})`;
+      if ($('kpiNetBalance')) {
+        $('kpiNetBalance').textContent = `${fmtNum(periodNet)} ${cur}`;
+        $('kpiNetBalance').className = `val ${periodNet < 0 ? 'exp' : periodNet === 0 ? 'warn' : 'inc'}`;
+      }
+      if ($('kpiNetBalanceSub')) {
+        $('kpiNetBalanceSub').textContent = `${rangeText}: Income − Expense − Net Saving · Month-to-date net (to ${range.end_date}): ${fmtNum(card.cumulative_net)} ${cur}`;
+      }
+    }
+
     function syncSlicerButtons() {
       const mode = state.periodMode || 'monthly';
       $('slicerDayBtn')?.classList.toggle('active', mode === 'day');
@@ -4233,6 +4294,7 @@
       localStorage.setItem(STORAGE_KEYS.period, state.periodMode);
       syncSlicerButtons();
       closeDashboardDrilldown();
+      await loadPeriodSummary();
       renderDashboard();
       const needed = getNeededMonthsForPeriod(state.periodMode, state.month, state.anchorDate);
       const hasAllNeeded = needed.every((ym) => Array.isArray(state.yearlyPoolsByMonth?.[ym]));
@@ -4932,6 +4994,7 @@ const apiCache = new Map();
         renderPoolManager();
         syncSlicerButtons();
         renderHomeSummary();
+        await loadPeriodSummary();
         renderDashboard();
         renderTransactions();
         if (!$('tab-wallet')?.classList.contains('hidden')) await renderWallets();
@@ -7650,6 +7713,9 @@ const apiCache = new Map();
       if ($('kpiPoolAllocSub')) {
         $('kpiPoolAllocSub').textContent = unalloc >= 0 ? `Unallocated: ${fmtNum(unalloc)} ${cur}` : `Over income by ${fmtNum(Math.abs(unalloc))} ${cur}`;
       }
+
+      const periodSummary = getActivePeriodSummary();
+      if (periodSummary) applyPeriodSummaryToKpis(periodSummary, cur, modeSuffix);
 
       const overPools = pools.filter((p) => p.status === 'over_budget');
       const warnPools = pools.filter((p) => p.status === 'warning');
