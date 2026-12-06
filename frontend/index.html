@@ -2616,7 +2616,7 @@
                 <button type="button" class="small" id="walletRefreshBtn">Refresh</button>
               </div>
               <div class="kpi-grid" id="walletTotals"></div>
-              <p class="muted" style="font-size:12px;margin:4px 0 12px;">Difference = Actual wallet total − Dashboard available. အနီရောင် အနှုတ်ပြရင် wallet ထဲမှာ စာရင်းထက် ငွေနည်းနေပါသည်။</p>
+              <p class="muted" style="font-size:12px;margin:4px 0 12px;">Difference = Actual wallet total − Saving inside wallets − Dashboard available. အနီရောင် အနှုတ်ပြရင် wallet ထဲမှာ စာရင်းထက် ငွေနည်းနေပါသည်။</p>
               <div class="pool-grid" id="walletCards"></div>
               <div id="walletEmpty" class="muted hidden" style="padding:14px 0;">Wallet account မရှိသေးပါ။ အောက်ပါ form မှ account အသစ်ထည့်ပါ။</div>
             </div>
@@ -2624,14 +2624,14 @@
               <h3>Add Wallet / Account</h3>
               <form id="walletCreateForm" class="grid-4">
                 <div><label for="walletName">Account name</label><input id="walletName" required maxlength="80" placeholder="e.g. Household Cash" /></div>
-                <div><label for="walletType">Type</label><select id="walletType"><option>Cash</option><option>Saving</option><option>Bank</option><option>KBZPay</option><option>WavePay</option><option>AYA Pay</option><option>Other</option></select></div>
+                <div><label for="walletType">Type</label><select id="walletType"><option>Cash</option><option>Bank</option><option>KBZPay</option><option>WavePay</option><option>AYA Pay</option><option>Other</option></select></div>
                 <div><label for="walletOwner">Owner</label><select id="walletOwner" required><option value="">Choose a family member</option></select></div>
                 <div><label for="walletCurrency">Currency</label><input id="walletCurrency" required maxlength="8" value="MMK" /></div>
                 <div><label for="walletPaymentMethod">Payment method</label><select id="walletPaymentMethod" required><option value="">Choose a payment method</option></select></div>
                 <div><label for="walletOpening">Current / opening balance</label><input id="walletOpening" type="number" min="0" step="0.01" value="0" required /></div>
                 <div style="display:flex;align-items:end;"><button type="submit" class="primary">Add Account</button></div>
               </form>
-              <p class="muted" style="font-size:12px;margin-bottom:0;">Wallet နှင့်ချိတ်ထားသော Income/Expense/Saving transaction များက balance ကို အလိုအလျောက်ပြောင်းမည်။ Edit/Delete လုပ်လျှင်လည်း ပြန်ညှိပေးမည်။ Wallet မရွေးထားသော transaction များက မသက်ရောက်ပါ။</p>
+              <p class="muted" style="font-size:12px;margin-bottom:0;">Wallet နှင့်ချိတ်ထားသော Income/Expense transaction များက balance ကို အလိုအလျောက်ပြောင်းမည်။ Saving ကတော့ wallet balance ကို မနုတ်ဘဲ wallet ထဲက ပိုက်ဆံကို ခွဲထားတဲ့ ပမာဏအဖြစ်ပဲ မှတ်မည်။ Edit/Delete လုပ်လျှင်လည်း ပြန်ညှိပေးမည်။ Wallet မရွေးထားသော transaction များက မသက်ရောက်ပါ။</p>
             </div>
             <div class="card">
               <h3>Manual Wallet Fund</h3>
@@ -4704,7 +4704,7 @@ const apiCache = new Map();
       return values.map((item) => `<option value="${escapeHtml(item)}"${item === v ? ' selected' : ''}>${escapeHtml(item)}</option>`).join('')
     }
     function walletEditPanel(w) {
-      const safeId = Number(w.id), types = ['Cash', 'Saving', 'Bank', 'KBZPay', 'WavePay', 'AYA Pay', 'Other']
+      const safeId = Number(w.id), types = ['Cash', 'Bank', 'KBZPay', 'WavePay', 'AYA Pay', 'Other']
       return `<details class="wallet-edit-details"><summary>Edit account details</summary><form class="wallet-edit-form grid-4" data-wallet-id="${safeId}">
         <div><label>Account name</label><input name="account_name" required maxlength="80" value="${escapeHtml(w.account_name)}" /></div>
         <div><label>Type</label><select name="account_type">${walletEditOptions(types, w.account_type, 'Cash')}</select></div>
@@ -4797,36 +4797,20 @@ const apiCache = new Map();
       await renderWallets()
     }
 
-    function isSavingWallet(w) { return String(w?.account_type || '').trim().toLowerCase() === 'saving' }
-    // Saving transactions move money out of the source wallet and into the workspace's Saving wallet
-    // (account type "Saving"). saving_held (backend) = all-time amount each wallet has moved into Saving.
+    // Saving does not change wallet balances: the money stays in the real account (so Reconcile keeps matching
+    // the real balance). saving_held (backend) is how much of each wallet is earmarked as Saving.
+    function walletUsable(w) { return Number(w?.actual_balance || 0) - Number(w?.saving_held || 0) }
     function loadWalletSavingHeld(wallets, baseCur) {
-      let setAside = 0, savingWalletBal = 0, hasSavingWallet = false
+      let held = 0, tracked = 0
       ;(wallets || []).forEach((w) => {
-        const el = document.querySelector(`[data-wallet-saving="${Number(w.id)}"]`)
-        if (isSavingWallet(w)) {
-          if (el) el.textContent = '—'
-          if (String(w.currency).toUpperCase() === baseCur) { hasSavingWallet = true; savingWalletBal += Number(w.actual_balance || 0) }
-          return
-        }
-        const held = Number(w.saving_held || 0)
-        if (el) el.textContent = `${fmtNum(held)} ${w.currency}`
-        if (String(w.currency).toUpperCase() === baseCur) setAside += held
+        const h = Number(w.saving_held || 0)
+        const sEl = document.querySelector(`[data-wallet-saving="${Number(w.id)}"]`)
+        if (sEl) sEl.textContent = `${fmtNum(h)} ${w.currency}`
+        if (String(w.currency).toUpperCase() === baseCur) { held += h; tracked += Number(w.actual_balance || 0) }
       })
-      const labelEl = document.querySelector('#walletSavingKpi .label'), valEl = $('walletSavingKpiVal'), subEl = $('walletSavingKpiSub')
-      if (!valEl || !subEl) return
-      if (!hasSavingWallet) {
-        if (labelEl) labelEl.textContent = 'Total Saving set aside'
-        valEl.textContent = `${fmtNum(setAside)} ${baseCur}`
-        subEl.textContent = 'No Saving wallet yet. Add a wallet with Type = Saving. If this money is still counted inside one of your wallets (e.g. after a Reconcile), move it with Wallet Transfer; otherwise use Manual Wallet Fund.'
-        return
-      }
-      if (labelEl) labelEl.textContent = 'Saving wallet balance'
-      valEl.textContent = `${fmtNum(savingWalletBal)} ${baseCur}`
-      const gap = savingWalletBal - setAside
-      subEl.textContent = Math.abs(gap) < 0.005
-        ? `Matches the ${fmtNum(setAside)} ${baseCur} set aside from wallets.`
-        : `Set aside from wallets: ${fmtNum(setAside)} ${baseCur} · Saving wallet is ${gap > 0 ? 'higher' : 'lower'} by ${fmtNum(Math.abs(gap))} ${baseCur}`
+      const valEl = $('walletSavingKpiVal'), subEl = $('walletSavingKpiSub')
+      if (valEl) valEl.textContent = `${fmtNum(held)} ${baseCur}`
+      if (subEl) subEl.textContent = `Wallet ထဲက ပိုက်ဆံပါပဲ (balance မနုတ်ပါ) · Spendable total ${fmtNum(tracked - held)} ${baseCur}`
     }
 
     // Explains part of the Dashboard-vs-Wallet gap: this month's transactions that are NOT linked to a wallet
@@ -4867,13 +4851,15 @@ const apiCache = new Map();
       const walletBaseRow = walletRows.find((row) => row.currency === baseCur)
       const dashAvailable = Number(walletBaseRow?.afterSaving ?? 0)
       const totalsByCurrency = new Map()
-      wallets.filter((w) => !isSavingWallet(w)).forEach((w) => totalsByCurrency.set(w.currency, (totalsByCurrency.get(w.currency) || 0) + Number(w.actual_balance || 0)))
-      const actualBase = Number(totalsByCurrency.get(baseCur) || 0), walletDiff = actualBase - dashAvailable
-      const currencyCards = [...totalsByCurrency].map(([cur, amount]) => `<div class="kpi inc-border"><div class="label">Actual Wallet Total</div><div class="val inc">${fmtNum(amount)} ${escapeHtml(cur)}</div><div class="sub">Across ${wallets.filter(w => w.currency === cur && !isSavingWallet(w)).length} wallet account(s) · Saving wallet excluded</div></div>`).join('')
-      total.innerHTML = `<div class="kpi inc-border"><div class="label">Dashboard Available Balance</div><div class="val inc">${fmtNum(dashAvailable)} ${escapeHtml(baseCur)}</div><div class="sub">Income − Expense + Carry − Saving · ${escapeHtml(walletVm.periodLabel || state.month || '')}</div></div>${currencyCards}<div class="kpi"><div class="label">Difference</div><div class="val ${walletDiff < 0 ? 'exp' : walletDiff > 0 ? 'inc' : ''}">${walletDiff >= 0 ? '+' : ''}${fmtNum(walletDiff)} ${escapeHtml(baseCur)}</div><div class="sub">Actual wallet total − dashboard available</div></div><div class="kpi sav-border" id="walletSavingKpi"><div class="label">Total Saving set aside</div><div class="val sav" id="walletSavingKpiVal">…</div><div class="sub" id="walletSavingKpiSub"></div></div><div class="muted" id="walletUnlinkedNote" style="grid-column:1/-1;font-size:12px;line-height:1.6;"></div>`
+      wallets.forEach((w) => totalsByCurrency.set(w.currency, (totalsByCurrency.get(w.currency) || 0) + Number(w.actual_balance || 0)))
+      const savingHeldBase = wallets.filter((w) => String(w.currency || '').toUpperCase() === baseCur).reduce((a, w) => a + Number(w.saving_held || 0), 0)
+      const actualBase = Number(totalsByCurrency.get(baseCur) || 0), walletDiff = actualBase - savingHeldBase - dashAvailable
+      const currencyCards = [...totalsByCurrency].map(([cur, amount]) => `<div class="kpi inc-border"><div class="label">Actual Wallet Total</div><div class="val inc">${fmtNum(amount)} ${escapeHtml(cur)}</div><div class="sub">Across ${wallets.filter(w => w.currency === cur).length} wallet account(s)</div></div>`).join('')
+      total.innerHTML = `<div class="kpi inc-border"><div class="label">Dashboard Available Balance</div><div class="val inc">${fmtNum(dashAvailable)} ${escapeHtml(baseCur)}</div><div class="sub">Income − Expense + Carry − Saving · ${escapeHtml(walletVm.periodLabel || state.month || '')}</div></div>${currencyCards}<div class="kpi"><div class="label">Difference</div><div class="val ${walletDiff < 0 ? 'exp' : walletDiff > 0 ? 'inc' : ''}">${walletDiff >= 0 ? '+' : ''}${fmtNum(walletDiff)} ${escapeHtml(baseCur)}</div><div class="sub">Actual wallet total − Saving inside wallets − dashboard available</div></div><div class="kpi sav-border" id="walletSavingKpi"><div class="label">Saving inside wallets</div><div class="val sav" id="walletSavingKpiVal">…</div><div class="sub" id="walletSavingKpiSub"></div></div><div class="muted" id="walletUnlinkedNote" style="grid-column:1/-1;font-size:12px;line-height:1.6;"></div>`
       cards.innerHTML = wallets.map((w) => {
         const counted = w.last_counted_balance, variance = w.last_variance, safeId = Number(w.id)
-        return `<details class="pool-card wallet-card" data-wallet-details="${safeId}"><summary class="wallet-card-summary"><div class="pool-header"><div><div class="pool-title">${escapeHtml(w.account_name)}</div><div class="muted" style="font-size:12px;">${escapeHtml(w.account_type)}${w.owner_name ? ` · ${escapeHtml(w.owner_name)}` : ''}${walletPaymentFallback(w) ? ` · ${escapeHtml(walletPaymentFallback(w))}` : ''}</div></div><span class="mini-badge">${escapeHtml(w.currency)}</span></div><div class="pool-metrics"><div><span class="m-lbl">Tracked balance</span><strong class="rem-ok">${fmtNum(w.actual_balance)} ${escapeHtml(w.currency)}</strong></div><div><span class="m-lbl">Last counted actual</span><strong>${counted === null || counted === undefined ? 'Not yet' : `${fmtNum(counted)} ${escapeHtml(w.currency)}`}</strong></div></div><div class="wallet-card-variance"><span>Last variance</span><strong class="${Number(variance || 0) < 0 ? 'exp' : Number(variance || 0) > 0 ? 'inc' : 'muted'}">${variance === null || variance === undefined ? '—' : `${Number(variance) >= 0 ? '+' : ''}${fmtNum(variance)} ${escapeHtml(w.currency)}`}</strong></div><div class="wallet-card-variance"><span>Saving set aside (from this wallet)</span><strong class="val sav" data-wallet-saving="${safeId}">…</strong></div><span class="wallet-details-toggle">Details <span aria-hidden="true">⌄</span></span></summary><div class="wallet-detail-panel">${walletEditPanel(w)}<form class="wallet-reconcile-form" data-wallet-id="${safeId}"><label>Counted balance now (${escapeHtml(w.currency)})</label><input name="counted_balance" type="number" min="0" step="0.01" required value="${Number(counted ?? w.actual_balance ?? 0)}"/><div class="wallet-variance-preview" data-wallet-variance-preview>Computed variance preview: —</div><input name="notes" maxlength="500" placeholder="Optional note (cash count / statement date)" style="margin-top:6px;"/><button class="small primary" type="submit" style="margin-top:8px;">Reconcile</button></form><div class="wallet-on-demand-history" data-wallet-history="${safeId}"><div class="muted">Open Details to load movements and reconciliation history.</div></div></div></details>`
+        return `<details class="pool-card wallet-card" data-wallet-details="${safeId}"><summary class="wallet-card-summary"><div class="pool-header"><div><div class="pool-title">${escapeHtml(w.account_name)}</div><div class="muted" style="font-size:12px;">${escapeHtml(w.account_type)}${w.owner_name ? ` · ${escapeHtml(w.owner_name)}` : ''}${walletPaymentFallback(w) ? ` · ${escapeHtml(walletPaymentFallback(w))}` : ''}</div></div><span class="mini-badge">${escapeHtml(w.currency)}</span></div><div class="pool-metrics"><div><span class="m-lbl">Usable balance</span><strong class="${walletUsable(w) < 0 ? 'exp' : 'rem-ok'}">${fmtNum(walletUsable(w))} ${escapeHtml(w.currency)}</strong></div><div><span class="m-lbl">Saving balance</span><strong class="val sav" data-wallet-saving="${safeId}">${fmtNum(Number(w.saving_held || 0))} ${escapeHtml(w.currency)}</strong></div></div><div class="wallet-card-variance"><span>Total in account (Reconcile ဒီပမာဏနဲ့)</span><strong>${fmtNum(w.actual_balance)} ${escapeHtml(w.currency)}</strong></div><div class="wallet-card-variance"><span>Last counted actual</span><strong>${counted === null || counted === undefined ? 'Not yet' : `${fmtNum(counted)} ${escapeHtml(w.currency)}`}</strong></div><div class="wallet-card-variance"><span>Last variance</span><strong class="${Number(variance || 0) < 0 ? 'exp' : Number(variance || 0) > 0 ? 'inc' : 'muted'}">${variance === null || variance === undefined ? '—' : `${Number(variance) >= 0 ? '+' : ''}${fmtNum(variance)} ${escapeHtml(w.currency)}`}</strong></div>
+<span class="wallet-details-toggle">Details <span aria-hidden="true">⌄</span></span></summary><div class="wallet-detail-panel">${walletEditPanel(w)}<form class="wallet-reconcile-form" data-wallet-id="${safeId}"><label>Counted balance now (${escapeHtml(w.currency)}) · Saving ပါဝင်သည့် စုစုပေါင်း</label><input name="counted_balance" type="number" min="0" step="0.01" required value="${Number(counted ?? w.actual_balance ?? 0)}"/><div class="wallet-variance-preview" data-wallet-variance-preview>Computed variance preview: —</div><input name="notes" maxlength="500" placeholder="Optional note (cash count / statement date)" style="margin-top:6px;"/><button class="small primary" type="submit" style="margin-top:8px;">Reconcile</button></form><div class="wallet-on-demand-history" data-wallet-history="${safeId}"><div class="muted">Open Details to load movements and reconciliation history.</div></div></div></details>`
       }).join('')
       $('walletEmpty')?.classList.toggle('hidden', wallets.length > 0)
       loadWalletSavingHeld(wallets, baseCur)
@@ -5284,13 +5270,13 @@ const apiCache = new Map();
       }
       const currency = String($('txCurrency')?.value || state.settings?.currency || 'MMK').toUpperCase()
       const member = normalize($('txMember')?.value), payment = normalizePayment($('txPayment')?.value)
-      return (state.wallets || []).filter((w) => String(w.currency || '').toUpperCase() === currency && normalize(w.owner_name) === member && normalizePayment(walletPaymentFallback(w)) === payment && !isSavingWallet(w))
+      return (state.wallets || []).filter((w) => String(w.currency || '').toUpperCase() === currency && normalize(w.owner_name) === member && normalizePayment(walletPaymentFallback(w)) === payment)
     }
     function renderTxWalletOptions(selectedId = null) {
       const select = $('txWallet')
       if (!select) return
       const currency = String($('txCurrency')?.value || state.settings?.currency || 'MMK').toUpperCase()
-      const available = (state.wallets || []).filter((w) => String(w.currency || '').toUpperCase() === currency && !isSavingWallet(w))
+      const available = (state.wallets || []).filter((w) => String(w.currency || '').toUpperCase() === currency)
       const contextKey = `${String($('txMember')?.value || '').trim()}|${String($('txPayment')?.value || '').trim()}|${currency}`
       const contextChanged = Boolean(select.dataset.walletContextKey && select.dataset.walletContextKey !== contextKey)
       const editing = Boolean($('editingTxId')?.value)
