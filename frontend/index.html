@@ -10477,6 +10477,56 @@ function formatTxDateTimeForTable(tx) {
     btn.textContent = originalText;
   }
 });
+    document.addEventListener('click', async (e) => {
+  const btn = e.target.closest('.delete-wallet-btn');
+  if (!btn) return;
+
+  const walletId = btn.dataset.walletId;
+  const walletName = btn.dataset.walletName || walletId;
+  if (!walletId) return;
+
+  const wsId = state?.wsId;
+  if (!wsId) {
+    if (typeof toast === 'function') toast('Workspace ID ရှာမတွေ့ပါ။', 'error');
+    return;
+  }
+
+  const confirmed = window.confirm(
+    `"${walletName}" wallet ကို အပြီးဖျက်မှာ သေချာပါသလား?`
+  );
+  if (!confirmed) return;
+
+  const originalText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Deleting...';
+
+  try {
+    await apiFetch(
+      `/api/workspaces/${encodeURIComponent(wsId)}/wallets/${encodeURIComponent(walletId)}`,
+      { method: 'DELETE' }
+    );
+
+    if (typeof walletDetailCache !== 'undefined' && walletDetailCache?.clear) {
+      walletDetailCache.clear();
+    }
+
+    if (typeof toast === 'function') {
+      toast(`"${walletName}" wallet ကို ဖျက်ပြီးပါပြီ။`, 'success');
+    }
+
+    if (typeof loadWallets === 'function') {
+      await loadWallets();
+    }
+  } catch (err) {
+    console.error('Delete wallet failed:', err);
+    if (typeof toast === 'function') {
+      toast(err?.message || 'Wallet ဖျက်ရာတွင် အမှားရှိနေပါသည်။', 'error');
+    }
+  } finally {
+    btn.disabled = false;
+    btn.textContent = originalText;
+  }
+});
   </script>
 </body>
 </html>
