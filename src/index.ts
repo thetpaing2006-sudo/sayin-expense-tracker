@@ -1835,7 +1835,17 @@ app.get('/api/workspaces/:wsId/wallets', async (c) => {
     (SELECT variance FROM wallet_reconciliations r WHERE r.workspace_id = a.workspace_id AND r.wallet_id = a.id ORDER BY r.id DESC LIMIT 1) AS last_variance,
     (SELECT reconciled_at FROM wallet_reconciliations r WHERE r.workspace_id = a.workspace_id AND r.wallet_id = a.id ORDER BY r.id DESC LIMIT 1) AS last_reconciled_at
     FROM wallet_accounts a WHERE a.workspace_id = ? AND a.is_active = 1 ORDER BY a.account_name COLLATE NOCASE`).bind(wsId).all()
-  return c.json({ data: results || [] })
+  // Saving deposits are deducted from the linked wallet (transactionWalletAmount), so report how much
+  // each wallet has set aside into Saving (deposits - withdrawals), all-time.
+  const { results: savingRows } = await db.prepare(`SELECT wallet_id, category, notes, amount_mmk, entry_type
+    FROM transactions WHERE workspace_id = ? AND wallet_id IS NOT NULL AND lower(entry_type) = 'saving'`).bind(wsId).all<any>()
+  const savingByWallet = new Map<number, number>()
+  for (const tx of savingRows || []) {
+    const delta = transactionWalletAmount(tx) // negative for a deposit, positive for a withdrawal
+    savingByWallet.set(Number(tx.wallet_id), (savingByWallet.get(Number(tx.wallet_id)) || 0) - delta)
+  }
+  const data = (results || []).map((w: any) => ({ ...w, saving_held: savingByWallet.get(Number(w.id)) || 0 }))
+  return c.json({ data })
 })
 
 app.post('/api/workspaces/:wsId/wallets', async (c) => {
