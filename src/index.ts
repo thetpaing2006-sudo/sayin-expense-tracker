@@ -586,7 +586,17 @@ function transactionWalletAmount(tx: any): number {
   const type = String(tx.entry_type || '').toLowerCase()
   if (type === 'income') return amount
   if (type === 'expense') return -amount
-  return /withdraw|withdrawal|release|cash out/.test(normalizedWalletText(tx?.category)) ? amount : -amount
+  // Saving only earmarks part of the account's money; the cash itself stays in the wallet, so the tracked
+  // balance is unchanged (it keeps matching the real KBZPay/bank/cash balance when reconciled).
+  return 0
+}
+
+// Net amount a Saving transaction earmarks inside its wallet: deposit +, withdrawal -.
+function savingEarmarkAmount(tx: any): number {
+  if (tx?.wallet_id === null || tx?.wallet_id === undefined || isSyntheticWalletTransaction(tx)) return 0
+  const amount = Math.abs(Number(tx?.amount_mmk || 0))
+  if (!amount || String(tx?.entry_type || '').toLowerCase() !== 'saving') return 0
+  return /withdraw|withdrawal|release|cash out/.test(normalizedWalletText(tx?.category)) ? -amount : amount
 }
 
 const WALLET_MATCH_ERROR = 'No unique wallet matches this member, payment method, and currency. Choose a wallet account or choose No link.'
@@ -597,13 +607,12 @@ async function resolveAutoWallet(db: D1Database, wsId: string, tx: any): Promise
   const member = normalizedWalletText(tx.member_name)
   const paymentMethod = normalizePaymentMethod(tx.payment_method)
   const currency = String(tx.currency || 'MMK').toUpperCase()
-  const { results } = await db.prepare(`SELECT id, owner_name, payment_method, currency, account_type
+  const { results } = await db.prepare(`SELECT id, owner_name, payment_method, currency
     FROM wallet_accounts
     WHERE workspace_id = ? AND is_active = 1 AND currency = ? AND trim(owner_name) <> ''`)
     .bind(wsId, currency).all<any>()
   const matches = (results || []).filter((row: any) =>
-    normalizedWalletText(row.account_type) !== 'saving'
-    && normalizedWalletText(row.owner_name) === member
+    normalizedWalletText(row.owner_name) === member
     && normalizedWalletText(normalizePaymentMethod(row.payment_method)) === normalizedWalletText(paymentMethod)
     && String(row.currency || '').toUpperCase() === currency)
   if (matches.length === 1) return Number(matches[0].id)
@@ -673,20 +682,6 @@ function walletTransitionStatements(
     statements.push(db.prepare(`INSERT INTO wallet_movements (workspace_id, wallet_id, transaction_id, movement_type, amount, currency, description, created_by)
       VALUES (?, ?, ${idSql}, ?, ?, ?, ?, ?)`).bind(wsId, walletId, ...idArgs, movementType, delta, currency, description, userId))
 
-    // Saving transactions move money between wallets: the opposite amount lands on the workspace's
-    // single wallet of type "Saving" (same currency). No Saving wallet -> nothing to mirror.
-    if (String(item.tx?.entry_type || '').toLowerCase() === 'saving') {
-      const savingDelta = -delta
-      const savingTarget = `workspace_id = ? AND is_active = 1 AND lower(trim(account_type)) = 'saving' AND currency = ? AND id <> ?`
-      // After the source INSERT above, last_insert_rowid() is that movement's id, so read the tx id back from it.
-      const txIdExpr = txId === 'last_insert_rowid()' ? '(SELECT transaction_id FROM wallet_movements WHERE id = last_insert_rowid())' : '?'
-      statements.push(db.prepare(`UPDATE wallet_accounts SET actual_balance = actual_balance + ?, updated_at = datetime('now')
-        WHERE id = (SELECT id FROM wallet_accounts WHERE ${savingTarget} ORDER BY id LIMIT 1)`)
-        .bind(savingDelta, wsId, currency, walletId))
-      statements.push(db.prepare(`INSERT INTO wallet_movements (workspace_id, wallet_id, transaction_id, movement_type, amount, currency, description, created_by)
-        SELECT ?, id, ${txIdExpr}, ?, ?, ?, ?, ? FROM wallet_accounts WHERE ${savingTarget} ORDER BY id LIMIT 1`)
-        .bind(wsId, ...(txId === 'last_insert_rowid()' ? [] : [txId]), savingDelta > 0 ? 'saving_in' : 'saving_out', savingDelta, currency, `Saving wallet: ${description}`, userId, wsId, currency, walletId))
-    }
   }
   return statements
 }
@@ -1851,16 +1846,34 @@ app.get('/api/workspaces/:wsId/wallets', async (c) => {
     (SELECT variance FROM wallet_reconciliations r WHERE r.workspace_id = a.workspace_id AND r.wallet_id = a.id ORDER BY r.id DESC LIMIT 1) AS last_variance,
     (SELECT reconciled_at FROM wallet_reconciliations r WHERE r.workspace_id = a.workspace_id AND r.wallet_id = a.id ORDER BY r.id DESC LIMIT 1) AS last_reconciled_at
     FROM wallet_accounts a WHERE a.workspace_id = ? AND a.is_active = 1 ORDER BY a.account_name COLLATE NOCASE`).bind(wsId).all()
-  // Saving deposits are deducted from the linked wallet (transactionWalletAmount), so report how much
-  // each wallet has set aside into Saving (deposits - withdrawals), all-time.
+  // Saving does not change wallet balances; report how much of each wallet is earmarked as Saving
+  // (deposits - withdrawals), all-time.
   const { results: savingRows } = await db.prepare(`SELECT wallet_id, category, notes, amount_mmk, entry_type
     FROM transactions WHERE workspace_id = ? AND wallet_id IS NOT NULL AND lower(entry_type) = 'saving'`).bind(wsId).all<any>()
   const savingByWallet = new Map<number, number>()
   for (const tx of savingRows || []) {
-    const delta = transactionWalletAmount(tx) // negative for a deposit, positive for a withdrawal
-    savingByWallet.set(Number(tx.wallet_id), (savingByWallet.get(Number(tx.wallet_id)) || 0) - delta)
+    savingByWallet.set(Number(tx.wallet_id), (savingByWallet.get(Number(tx.wallet_id)) || 0) + savingEarmarkAmount(tx))
   }
   const data = (results || []).map((w: any) => ({ ...w, saving_held: savingByWallet.get(Number(w.id)) || 0 }))
+  return c.json({ data })
+})
+
+// Explains where each wallet's balance comes from. Opening balance is not stored as a movement, so it is derived.
+app.get('/api/workspaces/:wsId/wallets-breakdown', async (c) => {
+  const user = c.get('user'), wsId = c.req.param('wsId')
+  const db = c.env.family_expense_portal_db
+  if (!(await hasWorkspaceAccess(db, wsId, user))) return c.json({ error: 'Forbidden' }, 403)
+  await ensureWalletSchema(db)
+  const { results } = await db.prepare(`SELECT a.id AS wallet_id, a.account_name, a.currency, a.actual_balance AS balance,
+    COALESCE(SUM(m.amount), 0) AS movements_total,
+    COALESCE(SUM(CASE WHEN m.movement_type = 'manual_in' THEN m.amount ELSE 0 END), 0) AS manual_in,
+    COALESCE(SUM(CASE WHEN m.movement_type = 'reconciliation' THEN m.amount ELSE 0 END), 0) AS reconciliation,
+    COALESCE(SUM(CASE WHEN m.movement_type IN ('transfer_in', 'transfer_out') THEN m.amount ELSE 0 END), 0) AS transfers,
+    COALESCE(SUM(CASE WHEN m.movement_type IN ('transaction_in', 'transaction_out', 'transaction_reversal') AND m.description LIKE '%: Saving · %' THEN m.amount ELSE 0 END), 0) AS saving_legacy,
+    COALESCE(SUM(CASE WHEN m.movement_type IN ('transaction_in', 'transaction_out', 'transaction_reversal') AND COALESCE(m.description, '') NOT LIKE '%: Saving · %' THEN m.amount ELSE 0 END), 0) AS tx_net
+    FROM wallet_accounts a LEFT JOIN wallet_movements m ON m.wallet_id = a.id AND m.workspace_id = a.workspace_id
+    WHERE a.workspace_id = ? AND a.is_active = 1 GROUP BY a.id ORDER BY a.account_name COLLATE NOCASE`).bind(wsId).all<any>()
+  const data = (results || []).map((r: any) => ({ ...r, opening: Number(r.balance || 0) - Number(r.movements_total || 0) }))
   return c.json({ data })
 })
 
