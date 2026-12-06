@@ -4711,8 +4711,16 @@ const apiCache = new Map();
         <div><label>Owner</label><select name="owner_name" required>${walletEditOptions(walletFamilyMembers(), w.owner_name, 'Set family members in Settings first')}</select></div>
         <div><label>Payment method</label><select name="payment_method" required>${walletEditOptions(walletPaymentMethods(), walletPaymentFallback(w), 'Cash')}</select></div>
         <div><label>Currency</label><input value="${escapeHtml(w.currency)}" disabled /></div>
-        <div style="display:flex;align-items:end;"><button class="small primary" type="submit">Save changes</button></div>
-      </form></details>`
+        <div style="display:flex;align-items:end;gap:8px;flex-wrap:wrap;">
+      <button class="small primary" type="submit">Save changes</button>
+      <button
+        class="small danger delete-wallet-btn"
+        type="button"
+        data-wallet-id="${safeId}"
+        data-wallet-name="${escapeHtml(w.account_name || 'Wallet')}"
+      >Delete wallet</button>
+    </div>
+  </form></details>`
     }
     function walletSelectOptions(wallets, emptyLabel = 'Choose account') {
       return `<option value="">${escapeHtml(emptyLabel)}</option>` + wallets.map((w) => `<option value="${Number(w.id)}">${escapeHtml(w.account_name)} · ${escapeHtml(w.currency)}</option>`).join('')
@@ -10415,6 +10423,60 @@ function formatTxDateTimeForTable(tx) {
     hour12: true,
   });
 }
+    document.addEventListener('click', async (e) => {
+  const btn = e.target.closest('.delete-wallet-btn');
+  if (!btn) return;
+
+  const walletId = btn.dataset.walletId;
+  const walletName = btn.dataset.walletName || walletId;
+  if (!walletId) return;
+
+  const wsId =
+    state?.activeWorkspaceId ||
+    state?.workspaceId ||
+    state?.wsId ||
+    window.currentWorkspaceId ||
+    document.querySelector('[data-workspace-id]')?.dataset.workspaceId;
+
+  if (!wsId) {
+    if (typeof toast === 'function') toast('Workspace ID ရှာမတွေ့ပါ။', 'error');
+    return;
+  }
+
+  const confirmed = window.confirm(
+    `"${walletName}" wallet ကို အပြီးဖျက်မှာ သေချာပါသလား?`
+  );
+  if (!confirmed) return;
+
+  const originalText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Deleting...';
+
+  try {
+    await apiFetch(
+      `/api/workspaces/${encodeURIComponent(wsId)}/wallets/${encodeURIComponent(walletId)}`,
+      { method: 'DELETE' }
+    );
+
+    if (typeof toast === 'function') {
+      toast(`"${walletName}" wallet ကို ဖျက်ပြီးပါပြီ။`, 'success');
+    }
+
+    if (typeof loadWallets === 'function') {
+      await loadWallets();
+    } else if (typeof renderWallets === 'function') {
+      await renderWallets();
+    }
+  } catch (err) {
+    console.error('Delete wallet failed:', err);
+    if (typeof toast === 'function') {
+      toast(err?.message || 'Wallet ဖျက်ရာတွင် အမှားရှိနေပါသည်။', 'error');
+    }
+  } finally {
+    btn.disabled = false;
+    btn.textContent = originalText;
+  }
+});
   </script>
 </body>
 </html>
