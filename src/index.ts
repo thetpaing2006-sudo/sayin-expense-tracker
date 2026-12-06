@@ -597,12 +597,13 @@ async function resolveAutoWallet(db: D1Database, wsId: string, tx: any): Promise
   const member = normalizedWalletText(tx.member_name)
   const paymentMethod = normalizePaymentMethod(tx.payment_method)
   const currency = String(tx.currency || 'MMK').toUpperCase()
-  const { results } = await db.prepare(`SELECT id, owner_name, payment_method, currency
+  const { results } = await db.prepare(`SELECT id, owner_name, payment_method, currency, account_type
     FROM wallet_accounts
     WHERE workspace_id = ? AND is_active = 1 AND currency = ? AND trim(owner_name) <> ''`)
     .bind(wsId, currency).all<any>()
   const matches = (results || []).filter((row: any) =>
-    normalizedWalletText(row.owner_name) === member
+    normalizedWalletText(row.account_type) !== 'saving'
+    && normalizedWalletText(row.owner_name) === member
     && normalizedWalletText(normalizePaymentMethod(row.payment_method)) === normalizedWalletText(paymentMethod)
     && String(row.currency || '').toUpperCase() === currency)
   if (matches.length === 1) return Number(matches[0].id)
@@ -671,6 +672,21 @@ function walletTransitionStatements(
       WHERE id = ? AND workspace_id = ? AND is_active = 1 AND currency = ?`).bind(delta, walletId, wsId, currency))
     statements.push(db.prepare(`INSERT INTO wallet_movements (workspace_id, wallet_id, transaction_id, movement_type, amount, currency, description, created_by)
       VALUES (?, ?, ${idSql}, ?, ?, ?, ?, ?)`).bind(wsId, walletId, ...idArgs, movementType, delta, currency, description, userId))
+
+    // Saving transactions move money between wallets: the opposite amount lands on the workspace's
+    // single wallet of type "Saving" (same currency). No Saving wallet -> nothing to mirror.
+    if (String(item.tx?.entry_type || '').toLowerCase() === 'saving') {
+      const savingDelta = -delta
+      const savingTarget = `workspace_id = ? AND is_active = 1 AND lower(trim(account_type)) = 'saving' AND currency = ? AND id <> ?`
+      // After the source INSERT above, last_insert_rowid() is that movement's id, so read the tx id back from it.
+      const txIdExpr = txId === 'last_insert_rowid()' ? '(SELECT transaction_id FROM wallet_movements WHERE id = last_insert_rowid())' : '?'
+      statements.push(db.prepare(`UPDATE wallet_accounts SET actual_balance = actual_balance + ?, updated_at = datetime('now')
+        WHERE id = (SELECT id FROM wallet_accounts WHERE ${savingTarget} ORDER BY id LIMIT 1)`)
+        .bind(savingDelta, wsId, currency, walletId))
+      statements.push(db.prepare(`INSERT INTO wallet_movements (workspace_id, wallet_id, transaction_id, movement_type, amount, currency, description, created_by)
+        SELECT ?, id, ${txIdExpr}, ?, ?, ?, ?, ? FROM wallet_accounts WHERE ${savingTarget} ORDER BY id LIMIT 1`)
+        .bind(wsId, ...(txId === 'last_insert_rowid()' ? [] : [txId]), savingDelta > 0 ? 'saving_in' : 'saving_out', savingDelta, currency, `Saving wallet: ${description}`, userId, wsId, currency, walletId))
+    }
   }
   return statements
 }
