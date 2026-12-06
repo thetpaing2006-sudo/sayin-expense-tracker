@@ -4813,6 +4813,26 @@ const apiCache = new Map();
       if (subEl) subEl.textContent = `Wallet ထဲက ပိုက်ဆံပါပဲ (balance မနုတ်ပါ) · Spendable total ${fmtNum(tracked - held)} ${baseCur}`
     }
 
+    // Where does each wallet balance come from? Opening + manual funds + reconcile adjustments + linked
+    // Income/Expense (+ old Saving deductions). The Dashboard only counts transactions, so the other parts show up as "Difference".
+    async function renderWalletBreakdown(wallets, baseCur) {
+      const box = $('walletBreakdownBox'); if (!box) return
+      box.innerHTML = '<div class="muted" style="font-size:12px;">Difference breakdown loading…</div>'
+      let rows = []
+      try {
+        const res = await apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/wallets-breakdown`)
+        rows = (res.data || []).filter((r) => String(r.currency || '').toUpperCase() === baseCur)
+      } catch (err) { box.innerHTML = `<div class="muted" style="font-size:12px;">Breakdown unavailable: ${escapeHtml(err.message || 'error')} (index.ts ကို deploy လုပ်ထားလား စစ်ပါ)</div>`; return }
+      if (!rows.length) { box.innerHTML = ''; return }
+      const sg = (n) => `${n > 0 ? '+' : ''}${fmtNum(n)}`
+      const sum = (k) => rows.reduce((a, r) => a + Number(r[k] || 0), 0)
+      const cols = [['opening', 'Opening'], ['manual_in', 'Manual fund'], ['reconciliation', 'Reconcile ပြင်ဆင်ချက်'], ['tx_net', 'Linked Income − Expense'], ['saving_legacy', 'Saving အဟောင်း နုတ်ထားသည်'], ['transfers', 'Transfer']]
+      const th = cols.map(([, l]) => `<th style="text-align:right;padding:4px 8px;white-space:nowrap;">${escapeHtml(l)}</th>`).join('')
+      const body = rows.map((r) => `<tr><td style="padding:4px 8px;">${escapeHtml(r.account_name)}</td>${cols.map(([k]) => `<td style="text-align:right;padding:4px 8px;">${sg(Number(r[k] || 0))}</td>`).join('')}<td style="text-align:right;padding:4px 8px;"><strong>${fmtNum(Number(r.balance || 0))}</strong></td></tr>`).join('')
+      const foot = `<tr><td style="padding:4px 8px;"><strong>စုစုပေါင်း</strong></td>${cols.map(([k]) => `<td style="text-align:right;padding:4px 8px;"><strong>${sg(sum(k))}</strong></td>`).join('')}<td style="text-align:right;padding:4px 8px;"><strong>${fmtNum(sum('balance'))}</strong></td></tr>`
+      box.innerHTML = `<details class="card" style="margin:0;"><summary style="cursor:pointer;font-weight:600;">Difference ဘယ်ကလာလဲ (wallet balance ခွဲပြချက် · ${escapeHtml(baseCur)})</summary><div class="muted" style="font-size:12px;margin:8px 0;">Dashboard က transaction တွေကိုပဲ တွက်ပါတယ်။ Opening balance၊ Manual fund၊ Reconcile ပြင်ဆင်ချက်၊ Saving အဟောင်း နုတ်ထားတာတွေက wallet balance ထဲမှာပဲ ပါပြီး Dashboard ထဲမှာ မပါပါဘူး။</div><div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:12px;"><thead><tr><th style="text-align:left;padding:4px 8px;">Wallet</th>${th}<th style="text-align:right;padding:4px 8px;">Balance</th></tr></thead><tbody>${body}${foot}</tbody></table></div></details>`
+    }
+
     // Explains part of the Dashboard-vs-Wallet gap: this month's transactions that are NOT linked to a wallet
     // count in the Dashboard but never touched any wallet balance.
     function renderWalletUnlinkedNote(vm, baseCur) {
@@ -4855,7 +4875,7 @@ const apiCache = new Map();
       const savingHeldBase = wallets.filter((w) => String(w.currency || '').toUpperCase() === baseCur).reduce((a, w) => a + Number(w.saving_held || 0), 0)
       const actualBase = Number(totalsByCurrency.get(baseCur) || 0), walletDiff = actualBase - savingHeldBase - dashAvailable
       const currencyCards = [...totalsByCurrency].map(([cur, amount]) => `<div class="kpi inc-border"><div class="label">Actual Wallet Total</div><div class="val inc">${fmtNum(amount)} ${escapeHtml(cur)}</div><div class="sub">Across ${wallets.filter(w => w.currency === cur).length} wallet account(s)</div></div>`).join('')
-      total.innerHTML = `<div class="kpi inc-border"><div class="label">Dashboard Available Balance</div><div class="val inc">${fmtNum(dashAvailable)} ${escapeHtml(baseCur)}</div><div class="sub">Income − Expense + Carry − Saving · ${escapeHtml(walletVm.periodLabel || state.month || '')}</div></div>${currencyCards}<div class="kpi"><div class="label">Difference</div><div class="val ${walletDiff < 0 ? 'exp' : walletDiff > 0 ? 'inc' : ''}">${walletDiff >= 0 ? '+' : ''}${fmtNum(walletDiff)} ${escapeHtml(baseCur)}</div><div class="sub">Actual wallet total − Saving inside wallets − dashboard available</div></div><div class="kpi sav-border" id="walletSavingKpi"><div class="label">Saving inside wallets</div><div class="val sav" id="walletSavingKpiVal">…</div><div class="sub" id="walletSavingKpiSub"></div></div><div class="muted" id="walletUnlinkedNote" style="grid-column:1/-1;font-size:12px;line-height:1.6;"></div>`
+      total.innerHTML = `<div class="kpi inc-border"><div class="label">Dashboard Available Balance</div><div class="val inc">${fmtNum(dashAvailable)} ${escapeHtml(baseCur)}</div><div class="sub">Income − Expense + Carry − Saving · ${escapeHtml(walletVm.periodLabel || state.month || '')}</div></div>${currencyCards}<div class="kpi"><div class="label">Difference</div><div class="val ${walletDiff < 0 ? 'exp' : walletDiff > 0 ? 'inc' : ''}">${walletDiff >= 0 ? '+' : ''}${fmtNum(walletDiff)} ${escapeHtml(baseCur)}</div><div class="sub">Actual wallet total − Saving inside wallets − dashboard available</div></div><div class="kpi sav-border" id="walletSavingKpi"><div class="label">Saving inside wallets</div><div class="val sav" id="walletSavingKpiVal">…</div><div class="sub" id="walletSavingKpiSub"></div></div><div class="muted" id="walletUnlinkedNote" style="grid-column:1/-1;font-size:12px;line-height:1.6;"></div><div id="walletBreakdownBox" style="grid-column:1/-1;"></div>`
       cards.innerHTML = wallets.map((w) => {
         const counted = w.last_counted_balance, variance = w.last_variance, safeId = Number(w.id)
         return `<details class="pool-card wallet-card" data-wallet-details="${safeId}"><summary class="wallet-card-summary"><div class="pool-header"><div><div class="pool-title">${escapeHtml(w.account_name)}</div><div class="muted" style="font-size:12px;">${escapeHtml(w.account_type)}${w.owner_name ? ` · ${escapeHtml(w.owner_name)}` : ''}${walletPaymentFallback(w) ? ` · ${escapeHtml(walletPaymentFallback(w))}` : ''}</div></div><span class="mini-badge">${escapeHtml(w.currency)}</span></div><div class="pool-metrics"><div><span class="m-lbl">Usable balance</span><strong class="${walletUsable(w) < 0 ? 'exp' : 'rem-ok'}">${fmtNum(walletUsable(w))} ${escapeHtml(w.currency)}</strong></div><div><span class="m-lbl">Saving balance</span><strong class="val sav" data-wallet-saving="${safeId}">${fmtNum(Number(w.saving_held || 0))} ${escapeHtml(w.currency)}</strong></div></div><div class="wallet-card-variance"><span>Total in account (Reconcile ဒီပမာဏနဲ့)</span><strong>${fmtNum(w.actual_balance)} ${escapeHtml(w.currency)}</strong></div><div class="wallet-card-variance"><span>Last counted actual</span><strong>${counted === null || counted === undefined ? 'Not yet' : `${fmtNum(counted)} ${escapeHtml(w.currency)}`}</strong></div><div class="wallet-card-variance"><span>Last variance</span><strong class="${Number(variance || 0) < 0 ? 'exp' : Number(variance || 0) > 0 ? 'inc' : 'muted'}">${variance === null || variance === undefined ? '—' : `${Number(variance) >= 0 ? '+' : ''}${fmtNum(variance)} ${escapeHtml(w.currency)}`}</strong></div>
@@ -4864,6 +4884,7 @@ const apiCache = new Map();
       $('walletEmpty')?.classList.toggle('hidden', wallets.length > 0)
       loadWalletSavingHeld(wallets, baseCur)
       renderWalletUnlinkedNote(walletVm, baseCur)
+      renderWalletBreakdown(wallets, baseCur)
       cards.querySelectorAll('details[data-wallet-details]').forEach((detail) => {
         const id = Number(detail.dataset.walletDetails), wallet = wallets.find((w) => Number(w.id) === id), panel = detail.querySelector('[data-wallet-history]')
         detail.addEventListener('toggle', () => { if (detail.open && wallet && panel) loadWalletDetails(id, panel, wallet) })
