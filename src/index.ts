@@ -1928,7 +1928,25 @@ app.patch('/api/workspaces/:wsId/wallets/:walletId', async (c) => {
     throw err
   }
 })
-
+app.delete('/api/workspaces/:wsId/wallets/:walletId', async (c) => {
+  const user = c.get('user')
+  const wsId = c.req.param('wsId')
+  const walletId = Number(c.req.param('walletId'))
+  const db = c.env.family_expense_portal_db
+  if (!(await hasWorkspaceAccess(db, wsId, user))) return c.json({ error: 'Forbidden' }, 403)
+  if (!Number.isSafeInteger(walletId) || walletId < 1) return c.json({ error: 'Invalid wallet id' }, 400)
+  await ensureWalletSchema(db)
+  const existing = await db
+    .prepare('SELECT id FROM wallet_accounts WHERE id = ? AND workspace_id = ? AND is_active = 1')
+    .bind(walletId, wsId)
+    .first()
+  if (!existing) return c.json({ error: 'Wallet account not found' }, 404)
+  await db
+    .prepare("UPDATE wallet_accounts SET is_active = 0, updated_at = datetime('now') WHERE id = ? AND workspace_id = ? AND is_active = 1")
+    .bind(walletId, wsId)
+    .run()
+  return c.json({ success: true, deleted_id: walletId })
+})
 app.post('/api/workspaces/:wsId/wallets/:walletId/fund', async (c) => {
   const user = c.get('user'), wsId = c.req.param('wsId'), walletId = Number(c.req.param('walletId'))
   const db = c.env.family_expense_portal_db
