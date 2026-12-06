@@ -4810,15 +4810,28 @@ const apiCache = new Map();
     function walletUsable(w) { return Number(w?.actual_balance || 0) - Number(w?.saving_held || 0) }
     function loadWalletSavingHeld(wallets, baseCur) {
       let held = 0, tracked = 0
+      const savingWallets = []
       ;(wallets || []).forEach((w) => {
         const h = Number(w.saving_held || 0)
         const sEl = document.querySelector(`[data-wallet-saving="${Number(w.id)}"]`)
         if (sEl) sEl.textContent = `${fmtNum(h)} ${w.currency}`
+        if (h > 0) {
+          savingWallets.push({
+            name: w.account_name || 'Unnamed Wallet',
+            amount: h,
+            currency: w.currency || baseCur
+          })
+        }
         if (String(w.currency).toUpperCase() === baseCur) { held += h; tracked += Number(w.actual_balance || 0) }
       })
       const valEl = $('walletSavingKpiVal'), subEl = $('walletSavingKpiSub')
       if (valEl) valEl.textContent = `${fmtNum(held)} ${baseCur}`
-      if (subEl) subEl.textContent = `Wallet ထဲက ပိုက်ဆံပါပဲ (balance မနုတ်ပါ) · Spendable total ${fmtNum(tracked - held)} ${baseCur}`
+      if (subEl) {
+        const breakdownHtml = savingWallets.length
+          ? `<div style="margin-top:6px;padding-top:6px;border-top:1px dashed var(--border);display:flex;flex-direction:column;gap:3px;">${savingWallets.map((sw) => `<div style="display:flex;justify-content:space-between;align-items:center;font-size:11.5px;gap:8px;"><span style="color:var(--text);">• ${escapeHtml(sw.name)}</span><strong style="color:var(--saving);white-space:nowrap;">${fmtNum(sw.amount)} ${escapeHtml(sw.currency)}</strong></div>`).join('')}</div>`
+          : `<div style="margin-top:4px;font-size:11.5px;">လက်ရှိ Saving ထည့်ထားသော Wallet မရှိသေးပါ။</div>`
+        subEl.innerHTML = `<div>Wallet ထဲက ပိုက်ဆံပါပဲ (balance မနုတ်ပါ) · Spendable total ${fmtNum(tracked - held)} ${escapeHtml(baseCur)}</div>${breakdownHtml}`
+      }
     }
 
     // Where does each wallet balance come from? Opening + manual funds + reconcile adjustments + linked
@@ -10402,81 +10415,6 @@ const apiCache = new Map();
         bindAllCardGrids();
       }
     })();
-function formatTxDateTimeForTable(tx) {
-  const raw = tx?.tx_datetime || '';
-  if (!raw) {
-    // Fallback for older rows before tx_datetime existed
-    return tx?.tx_date || '-';
-  }
-
-  // Handle "YYYY-MM-DD HH:mm:ss" or ISO string cleanly
-  const normalized = String(raw).includes('T') ? raw : String(raw).replace(' ', 'T');
-  const d = new Date(normalized);
-  if (Number.isNaN(d.getTime())) return String(raw);
-
-  return d.toLocaleString('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: true,
-  });
-}
-    document.addEventListener('click', async (e) => {
-  const btn = e.target.closest('.delete-wallet-btn');
-  if (!btn) return;
-
-  const walletId = btn.dataset.walletId;
-  const walletName = btn.dataset.walletName || walletId;
-  if (!walletId) return;
-
-  const wsId =
-    state?.activeWorkspaceId ||
-    state?.workspaceId ||
-    state?.wsId ||
-    window.currentWorkspaceId ||
-    document.querySelector('[data-workspace-id]')?.dataset.workspaceId;
-
-  if (!wsId) {
-    if (typeof toast === 'function') toast('Workspace ID ရှာမတွေ့ပါ။', 'error');
-    return;
-  }
-
-  const confirmed = window.confirm(
-    `"${walletName}" wallet ကို အပြီးဖျက်မှာ သေချာပါသလား?`
-  );
-  if (!confirmed) return;
-
-  const originalText = btn.textContent;
-  btn.disabled = true;
-  btn.textContent = 'Deleting...';
-
-  try {
-    await apiFetch(
-      `/api/workspaces/${encodeURIComponent(wsId)}/wallets/${encodeURIComponent(walletId)}`,
-      { method: 'DELETE' }
-    );
-
-    if (typeof toast === 'function') {
-      toast(`"${walletName}" wallet ကို ဖျက်ပြီးပါပြီ။`, 'success');
-    }
-
-    if (typeof loadWallets === 'function') {
-      await loadWallets();
-    } else if (typeof renderWallets === 'function') {
-      await renderWallets();
-    }
-  } catch (err) {
-    console.error('Delete wallet failed:', err);
-    if (typeof toast === 'function') {
-      toast(err?.message || 'Wallet ဖျက်ရာတွင် အမှားရှိနေပါသည်။', 'error');
-    }
-  } finally {
-    btn.disabled = false;
-    btn.textContent = originalText;
-  }
-});
     document.addEventListener('click', async (e) => {
   const btn = e.target.closest('.delete-wallet-btn');
   if (!btn) return;
