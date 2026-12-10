@@ -9473,6 +9473,8 @@ const apiCache = new Map();
           if (previousContext !== nextContext) {
             handleLogout(false);
             localStorage.removeItem(STORAGE_KEYS.wsId);
+            state.wsId = '';
+            state.workspaces = [];
             localStorage.setItem('sayin_joyfulnest_context', nextContext);
           }
           if (activeJoynestUserId === nextContext && state.user) return;
@@ -9498,6 +9500,30 @@ const apiCache = new Map();
           handleLogout(false);
           localStorage.removeItem('sayin_joyfulnest_context');
           localStorage.removeItem(STORAGE_KEYS.wsId);
+          state.wsId = '';
+          state.workspaces = [];
+          activeJoynestUserId = '';
+          setAuthUi(false);
+        }
+      });
+      window.addEventListener('storage', (event) => {
+        if (!IS_JOYNEST_EMBED) return;
+        if (event.key === 'sayin_joyfulnest_context') {
+          const currentContext = localStorage.getItem('sayin_joyfulnest_context') || '';
+          if (activeJoynestUserId && currentContext !== activeJoynestUserId) {
+            state.token = '';
+            state.user = null;
+            state.wsId = '';
+            state.workspaces = [];
+            activeJoynestUserId = '';
+            setAuthUi(false);
+          }
+        }
+        if (event.key === STORAGE_KEYS.token && !event.newValue) {
+          state.token = '';
+          state.user = null;
+          state.wsId = '';
+          state.workspaces = [];
           activeJoynestUserId = '';
           setAuthUi(false);
         }
