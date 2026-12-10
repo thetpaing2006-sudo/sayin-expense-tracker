@@ -13,6 +13,12 @@
   <link rel="icon" type="image/png" sizes="32x32" href="./sayin-logo.png?v=1" />
   <link rel="icon" type="image/png" sizes="192x192" href="./sayin-logo.png?v=1" />
   <title>Sayin — စာရင်း & Budget Pool Portal</title>
+  <script>
+    if (new URLSearchParams(location.search).get("embed") === "joyfulnest") {
+      document.documentElement.classList.add("joyfulnest-embed");
+      document.title = "Family Finance — Joyfulnest";
+    }
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&family=Noto+Sans+Myanmar:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -2465,6 +2471,7 @@
 .wallet-view-all{margin-top:9px}
 @media(max-width:760px){.wallet-history-toolbar{grid-template-columns:1fr 1fr}.wallet-history-summary{grid-template-columns:1fr}.wallet-history-pagination{align-items:flex-start;flex-direction:column}}
 </style>
+  <link rel="stylesheet" href="./manus-embed.css?v=20261210-1">
 </head>
 <body>
   <div class="container">
@@ -2481,6 +2488,7 @@
         </div>
       </div>
 
+      <div class="joyfulnest-embed-brand" hidden>Family Finance</div>
       <div class="topbar-actions">
         <div id="wsSelectorWrap" class="hidden">
           <select id="workspaceSelect" title="Workspace"></select>
@@ -2507,6 +2515,8 @@
             <span class="brand-fallback">sayin</span>
           </div>
         </div>
+        <h2 class="joyfulnest-embed-auth-heading" hidden>Family Finance</h2>
+        <p class="joyfulnest-embed-auth-copy" hidden>မိသားစုရဲ့ ငွေကြေးစာရင်းများကို လုံခြုံစွာ စီမံခန့်ခွဲပါ။</p>
         <h2 style="text-align:center;">Sayin Sign In</h2>
         <p class="muted" style="text-align:center; margin-bottom: 16px;">
           သင့် account ဖြင့် ဝင်ရောက်ပြီး Home menu မှတစ်ဆင့် စာရင်းများကို ရှင်းလင်းစွာ စီမံခန့်ခွဲပါ။
