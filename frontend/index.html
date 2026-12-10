@@ -9459,6 +9459,52 @@ const apiCache = new Map();
       applyTheme(cur === 'dark' ? 'light' : 'dark');
     });
 
+    let activeJoynestUserId = '';
+    if (IS_JOYNEST_EMBED) {
+      window.addEventListener('message', async (event) => {
+        if (!JOYNEST_PARENT_ORIGIN || event.origin !== JOYNEST_PARENT_ORIGIN || event.source !== window.parent) return;
+        const message = event.data || {};
+        if (message.type === 'JOYNEST_SESSION_CONTEXT') {
+          const nextUserId = String(message.userId || '').trim();
+          if (!nextUserId) return;
+          const previousUserId = localStorage.getItem('sayin_joyfulnest_user_id') || '';
+          if (previousUserId !== nextUserId) {
+            handleLogout(false);
+            localStorage.removeItem(STORAGE_KEYS.wsId);
+            localStorage.setItem('sayin_joyfulnest_user_id', nextUserId);
+          }
+          if (activeJoynestUserId === nextUserId && state.user) return;
+          activeJoynestUserId = nextUserId;
+          state.token = localStorage.getItem(STORAGE_KEYS.token) || '';
+          if (!state.token) {
+            setAuthUi(false);
+            return;
+          }
+          try {
+            const me = await apiFetch('/api/auth/me');
+            state.user = me.user;
+            setAuthUi(true);
+            await loadWorkspacesAndData();
+            await activateTab('home', false);
+          } catch {
+            handleLogout(false);
+            setAuthUi(false);
+          }
+          return;
+        }
+        if (message.type === 'JOYNEST_LOGOUT') {
+          handleLogout(false);
+          localStorage.removeItem('sayin_joyfulnest_user_id');
+          localStorage.removeItem(STORAGE_KEYS.wsId);
+          activeJoynestUserId = '';
+          setAuthUi(false);
+        }
+      });
+      if (JOYNEST_PARENT_ORIGIN && window.parent !== window) {
+        window.parent.postMessage({ type: 'SAYIN_EMBED_READY' }, JOYNEST_PARENT_ORIGIN);
+      }
+    }
+
     (async function init() {
       applyTheme(localStorage.getItem(STORAGE_KEYS.theme) || 'dark');
       syncSoundButton();
@@ -9466,6 +9512,10 @@ const apiCache = new Map();
       $('txDate').value = getLocalIsoDate();
       syncSlicerButtons();
 
+      if (IS_JOYNEST_EMBED) {
+        setAuthUi(false);
+        return;
+      }
       if (state.token) {
         try {
           const me = await apiFetch('/api/auth/me');
