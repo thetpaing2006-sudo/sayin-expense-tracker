@@ -3814,6 +3814,11 @@
 
   <script>
     const DEFAULT_API_BASE = 'https://xn--api-8m0a.theartistsloftmm.art';
+    const IS_JOYNEST_EMBED = new URLSearchParams(location.search).get('embed') === 'joyfulnest';
+    const JOYNEST_PARENT_ORIGIN = (() => {
+      try { return document.referrer ? new URL(document.referrer).origin : ''; }
+      catch { return ''; }
+    })();
     const GLOBAL_ADMIN_EMAIL = 'thetpaing2006@gmail.com';
 
     const STORAGE_KEYS = {
@@ -3905,7 +3910,7 @@
 
     const state = {
       apiBase: DEFAULT_API_BASE,
-      token: localStorage.getItem(STORAGE_KEYS.token) || '',
+      token: IS_JOYNEST_EMBED ? '' : (localStorage.getItem(STORAGE_KEYS.token) || ''),
       user: null,
       isAdmin: false,
       workspaces: [],
