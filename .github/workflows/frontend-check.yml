@@ -1,0 +1,43 @@
+name: Sayin Frontend Checks
+
+on:
+  push:
+    branches:
+      - feature/joyfulnest-family-finance-embed
+    paths:
+      - 'frontend/**'
+      - '.github/workflows/frontend-check.yml'
+  pull_request:
+    paths:
+      - 'frontend/**'
+      - '.github/workflows/frontend-check.yml'
+
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check inline JavaScript syntax
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const html = fs.readFileSync('frontend/index.html', 'utf8');
+          const blocks = [...html.matchAll(/<script\\b[^>]*>([\\s\\S]*?)<\\/script>/gi)]
+            .map(match => match[1])
+            .filter(source => source.trim());
+          if (!blocks.length) throw new Error('No inline JavaScript blocks found');
+          blocks.forEach((source, index) => {
+            const file = `/tmp/sayin-inline-${index}.js`;
+            fs.writeFileSync(file, source);
+            require('node:child_process').execFileSync(process.execPath, ['--check', file], { stdio: 'inherit' });
+          });
+          console.log(`Checked ${blocks.length} inline script block(s).`);
+          NODE
+      - name: Verify Joyfulnest embed assets
+        run: |
+          test -f frontend/manus-embed.css
+          grep -q 'joyfulnest-embed' frontend/index.html
+          grep -q 'html.joyfulnest-embed' frontend/manus-embed.css
