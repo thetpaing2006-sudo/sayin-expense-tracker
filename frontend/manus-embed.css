@@ -189,3 +189,5 @@ html.joyfulnest-embed #sayinToast {
   html.joyfulnest-embed .sidebar-nav { flex-direction: row; overflow-x: auto; }
   html.joyfulnest-embed .sidebar-nav button { flex: 0 0 auto; width: auto; white-space: nowrap; }
 }
+
+/* Embed session isolation is coordinated by the trusted Joyfulnest parent. */
