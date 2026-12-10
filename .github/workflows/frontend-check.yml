@@ -36,6 +36,8 @@ jobs:
           });
           console.log(`Checked ${blocks.length} inline script block(s).`);
           NODE
+      - name: Test Joyfulnest embed contracts
+        run: node --test frontend/embed-contract.test.js
       - name: Verify Joyfulnest embed assets
         run: |
           test -f frontend/manus-embed.css
