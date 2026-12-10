@@ -1,0 +1,193 @@
+/* Joyfulnest Family Finance embed theme.
+   Applied only when the existing Sayin frontend is opened with ?embed=joyfulnest.
+   Standalone Sayin styling and behavior remain unchanged. */
+html.joyfulnest-embed {
+  --bg: #f7f4ee;
+  --bg-glow-1: transparent;
+  --bg-glow-2: transparent;
+  --bg-glow-3: transparent;
+  --bg-glow-4: transparent;
+  --surface: #fffdf8;
+  --surface-solid: #fffdf8;
+  --surface-2: #eee9de;
+  --border: #dfdbd1;
+  --border-soft: #dfdbd1;
+  --aqua-shine: transparent;
+  --text: #26332f;
+  --muted: #718079;
+  --primary: #26332f;
+  --aqua: #71826b;
+  --emerald: #71826b;
+  --gold: #e6a04a;
+  --navy: #26332f;
+  --primary-ink: #fffdf8;
+  --income: #71826b;
+  --expense: #c97d26;
+  --saving: #71826b;
+  --warn: #c97d26;
+  --radius: 18px;
+  --radius-btn: 999px;
+  --radius-input: 11px;
+  --shadow: 0 12px 34px rgba(48, 45, 34, .07);
+  color-scheme: light;
+}
+html.joyfulnest-embed body {
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  color: var(--text);
+  background: var(--bg) !important;
+  background-image: none !important;
+  font-family: "DM Sans", "Noto Sans Myanmar", sans-serif;
+}
+html.joyfulnest-embed .container {
+  max-width: none;
+  padding: 14px 16px max(20px, env(safe-area-inset-bottom));
+}
+html.joyfulnest-embed .brand { display: none !important; }
+html.joyfulnest-embed .joyfulnest-embed-brand {
+  display: flex !important;
+  align-items: center;
+  color: var(--text);
+  font: 600 23px/1.1 "Playfair Display", Georgia, serif;
+}
+html.joyfulnest-embed .topbar {
+  min-height: 54px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface) !important;
+  box-shadow: none !important;
+}
+html.joyfulnest-embed .topbar::before { display: none !important; }
+html.joyfulnest-embed #soundToggleBtn,
+html.joyfulnest-embed #themeToggleBtn { display: none !important; }
+html.joyfulnest-embed .topbar-actions { gap: 8px; }
+html.joyfulnest-embed .topbar-btn-row { gap: 7px; }
+html.joyfulnest-embed .app-shell { grid-template-columns: 205px minmax(0, 1fr); gap: 16px; }
+html.joyfulnest-embed .sidebar,
+html.joyfulnest-embed .card,
+html.joyfulnest-embed .topbar,
+html.joyfulnest-embed .launcher-card,
+html.joyfulnest-embed .kpi,
+html.joyfulnest-embed .pool-card,
+html.joyfulnest-embed .modal-dialog,
+html.joyfulnest-embed .currency-summary-card,
+html.joyfulnest-embed .tx-summary-card,
+html.joyfulnest-embed .preview-box,
+html.joyfulnest-embed .drilldown-card,
+html.joyfulnest-embed .inline-card-panel {
+  border: 1px solid var(--border) !important;
+  border-radius: var(--radius) !important;
+  background: var(--surface) !important;
+  box-shadow: 0 8px 26px rgba(48, 45, 34, .045) !important;
+  color: var(--text);
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html.joyfulnest-embed .sidebar { padding: 12px; }
+html.joyfulnest-embed .sidebar-label { color: var(--muted); }
+html.joyfulnest-embed .sidebar-nav button {
+  border: 1px solid transparent;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--muted);
+  box-shadow: none;
+}
+html.joyfulnest-embed .sidebar-nav button.active {
+  border-color: var(--text);
+  background: var(--text) !important;
+  color: var(--surface) !important;
+  box-shadow: none !important;
+}
+html.joyfulnest-embed .sidebar-nav button:hover:not(.active) {
+  background: var(--surface-2);
+  color: var(--text);
+}
+html.joyfulnest-embed .card h2,
+html.joyfulnest-embed .card h3,
+html.joyfulnest-embed .home-hero h2,
+html.joyfulnest-embed .auth-wrap h2 {
+  color: var(--text);
+  font-family: "Playfair Display", Georgia, serif;
+  font-weight: 600;
+}
+html.joyfulnest-embed p,
+html.joyfulnest-embed label,
+html.joyfulnest-embed .muted { color: var(--muted); }
+html.joyfulnest-embed input,
+html.joyfulnest-embed select,
+html.joyfulnest-embed textarea {
+  border: 1px solid var(--border) !important;
+  border-radius: 11px !important;
+  background: var(--bg) !important;
+  color: var(--text) !important;
+  box-shadow: none !important;
+}
+html.joyfulnest-embed button {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: none;
+}
+html.joyfulnest-embed button.primary,
+html.joyfulnest-embed button[type="submit"],
+html.joyfulnest-embed #saveTxBtn,
+html.joyfulnest-embed #loginSubmitBtn,
+html.joyfulnest-embed #regSubmitBtn {
+  border-color: var(--text);
+  background: var(--text) !important;
+  color: var(--surface) !important;
+  box-shadow: none !important;
+}
+html.joyfulnest-embed .auth-wrap {
+  max-width: 440px;
+  margin: 5vh auto;
+}
+html.joyfulnest-embed .auth-wrap > .card {
+  padding: 26px;
+  border-radius: 20px;
+}
+html.joyfulnest-embed .auth-logo-header { display: none !important; }
+html.joyfulnest-embed .auth-tabs button.active {
+  border-color: var(--text);
+  background: var(--text) !important;
+  color: var(--surface) !important;
+}
+html.joyfulnest-embed .joyfulnest-embed-auth-heading {
+  display: block !important;
+  margin: 0 0 8px;
+  color: var(--text);
+  font: 600 30px/1.1 "Playfair Display", Georgia, serif;
+  text-align: center;
+}
+html.joyfulnest-embed .joyfulnest-embed-auth-copy {
+  color: var(--muted);
+  font: 400 12px/1.6 "DM Sans", "Noto Sans Myanmar", sans-serif;
+  text-align: center;
+}
+html.joyfulnest-embed .joyfulnest-embed-auth-copy,
+html.joyfulnest-embed .joyfulnest-embed-auth-heading { display: block; }
+html.joyfulnest-embed .auth-wrap h2:not(.joyfulnest-embed-auth-heading),
+html.joyfulnest-embed .auth-wrap > .card > p:not(.joyfulnest-embed-auth-copy) { display: none; }
+html.joyfulnest-embed .auth-wrap > .card > .joyfulnest-embed-auth-copy { display: block !important; }
+html.joyfulnest-embed #appSection { overflow: visible !important; }
+html.joyfulnest-embed .main-content { min-width: 0; }
+html.joyfulnest-embed .tab-panel { color: var(--text); }
+html.joyfulnest-embed table { color: var(--text); }
+html.joyfulnest-embed th { color: var(--muted); }
+html.joyfulnest-embed td { border-color: var(--border); }
+html.joyfulnest-embed #sayinToast {
+  border: 1px solid var(--border);
+  background: var(--surface-solid);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+@media (max-width: 820px) {
+  html.joyfulnest-embed .container { padding: 8px 9px max(16px, env(safe-area-inset-bottom)); }
+  html.joyfulnest-embed .app-shell { grid-template-columns: 1fr; }
+  html.joyfulnest-embed .sidebar { position: static; }
+  html.joyfulnest-embed .sidebar-nav { flex-direction: row; overflow-x: auto; }
+  html.joyfulnest-embed .sidebar-nav button { flex: 0 0 auto; width: auto; white-space: nowrap; }
+}
+
+/* Embed session isolation is coordinated by the trusted Joyfulnest parent. */

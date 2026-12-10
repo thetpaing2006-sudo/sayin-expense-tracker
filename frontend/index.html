@@ -13,6 +13,12 @@
   <link rel="icon" type="image/png" sizes="32x32" href="./sayin-logo.png?v=1" />
   <link rel="icon" type="image/png" sizes="192x192" href="./sayin-logo.png?v=1" />
   <title>Sayin — စာရင်း & Budget Pool Portal</title>
+  <script>
+    if (new URLSearchParams(location.search).get("embed") === "joyfulnest") {
+      document.documentElement.classList.add("joyfulnest-embed");
+      document.title = "Family Finance — Joyfulnest";
+    }
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&family=Noto+Sans+Myanmar:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -2465,6 +2471,7 @@
 .wallet-view-all{margin-top:9px}
 @media(max-width:760px){.wallet-history-toolbar{grid-template-columns:1fr 1fr}.wallet-history-summary{grid-template-columns:1fr}.wallet-history-pagination{align-items:flex-start;flex-direction:column}}
 </style>
+  <link rel="stylesheet" href="./manus-embed.css?v=20261210-1">
 </head>
 <body>
   <div class="container">
@@ -2481,6 +2488,7 @@
         </div>
       </div>
 
+      <div class="joyfulnest-embed-brand" hidden>Family Finance</div>
       <div class="topbar-actions">
         <div id="wsSelectorWrap" class="hidden">
           <select id="workspaceSelect" title="Workspace"></select>
@@ -2507,6 +2515,8 @@
             <span class="brand-fallback">sayin</span>
           </div>
         </div>
+        <h2 class="joyfulnest-embed-auth-heading" hidden>Family Finance</h2>
+        <p class="joyfulnest-embed-auth-copy" hidden>မိသားစုရဲ့ ငွေကြေးစာရင်းများကို လုံခြုံစွာ စီမံခန့်ခွဲပါ။</p>
         <h2 style="text-align:center;">Sayin Sign In</h2>
         <p class="muted" style="text-align:center; margin-bottom: 16px;">
           သင့် account ဖြင့် ဝင်ရောက်ပြီး Home menu မှတစ်ဆင့် စာရင်းများကို ရှင်းလင်းစွာ စီမံခန့်ခွဲပါ။
@@ -3804,6 +3814,11 @@
 
   <script>
     const DEFAULT_API_BASE = 'https://xn--api-8m0a.theartistsloftmm.art';
+    const IS_JOYNEST_EMBED = new URLSearchParams(location.search).get('embed') === 'joyfulnest';
+    const JOYNEST_PARENT_ORIGIN = (() => {
+      try { return document.referrer ? new URL(document.referrer).origin : ''; }
+      catch { return ''; }
+    })();
     const GLOBAL_ADMIN_EMAIL = 'thetpaing2006@gmail.com';
 
     const STORAGE_KEYS = {
@@ -3895,7 +3910,7 @@
 
     const state = {
       apiBase: DEFAULT_API_BASE,
-      token: localStorage.getItem(STORAGE_KEYS.token) || '',
+      token: IS_JOYNEST_EMBED ? '' : (localStorage.getItem(STORAGE_KEYS.token) || ''),
       user: null,
       isAdmin: false,
       workspaces: [],
@@ -9444,6 +9459,80 @@ const apiCache = new Map();
       applyTheme(cur === 'dark' ? 'light' : 'dark');
     });
 
+    let activeJoynestUserId = '';
+    if (IS_JOYNEST_EMBED) {
+      window.addEventListener('message', async (event) => {
+        if (!JOYNEST_PARENT_ORIGIN || event.origin !== JOYNEST_PARENT_ORIGIN || event.source !== window.parent) return;
+        const message = event.data || {};
+        if (message.type === 'JOYNEST_SESSION_CONTEXT') {
+          const nextUserId = String(message.userId || '').trim();
+          const nextFamilyId = String(message.familyId || '').trim();
+          if (!nextUserId) return;
+          const nextContext = nextUserId + ':' + nextFamilyId;
+          const previousContext = localStorage.getItem('sayin_joyfulnest_context') || '';
+          if (previousContext !== nextContext) {
+            handleLogout(false);
+            localStorage.removeItem(STORAGE_KEYS.wsId);
+            state.wsId = '';
+            state.workspaces = [];
+            localStorage.setItem('sayin_joyfulnest_context', nextContext);
+          }
+          if (activeJoynestUserId === nextContext && state.user) return;
+          activeJoynestUserId = nextContext;
+          state.token = localStorage.getItem(STORAGE_KEYS.token) || '';
+          if (!state.token) {
+            setAuthUi(false);
+            return;
+          }
+          try {
+            const me = await apiFetch('/api/auth/me');
+            state.user = me.user;
+            setAuthUi(true);
+            await loadWorkspacesAndData();
+            await activateTab('home', false);
+          } catch {
+            handleLogout(false);
+            setAuthUi(false);
+          }
+          return;
+        }
+        if (message.type === 'JOYNEST_LOGOUT') {
+          handleLogout(false);
+          localStorage.removeItem('sayin_joyfulnest_context');
+          localStorage.removeItem(STORAGE_KEYS.wsId);
+          state.wsId = '';
+          state.workspaces = [];
+          activeJoynestUserId = '';
+          setAuthUi(false);
+        }
+      });
+      window.addEventListener('storage', (event) => {
+        if (!IS_JOYNEST_EMBED) return;
+        if (event.key === 'sayin_joyfulnest_context') {
+          const currentContext = localStorage.getItem('sayin_joyfulnest_context') || '';
+          if (activeJoynestUserId && currentContext !== activeJoynestUserId) {
+            state.token = '';
+            state.user = null;
+            state.wsId = '';
+            state.workspaces = [];
+            activeJoynestUserId = '';
+            setAuthUi(false);
+          }
+        }
+        if (event.key === STORAGE_KEYS.token && !event.newValue) {
+          state.token = '';
+          state.user = null;
+          state.wsId = '';
+          state.workspaces = [];
+          activeJoynestUserId = '';
+          setAuthUi(false);
+        }
+      });
+      if (JOYNEST_PARENT_ORIGIN && window.parent !== window) {
+        window.parent.postMessage({ type: 'SAYIN_EMBED_READY' }, JOYNEST_PARENT_ORIGIN);
+      }
+    }
+
     (async function init() {
       applyTheme(localStorage.getItem(STORAGE_KEYS.theme) || 'dark');
       syncSoundButton();
@@ -9451,6 +9540,10 @@ const apiCache = new Map();
       $('txDate').value = getLocalIsoDate();
       syncSlicerButtons();
 
+      if (IS_JOYNEST_EMBED) {
+        setAuthUi(false);
+        return;
+      }
       if (state.token) {
         try {
           const me = await apiFetch('/api/auth/me');
