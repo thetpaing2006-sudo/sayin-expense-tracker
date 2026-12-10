@@ -25,6 +25,8 @@ test("Sayin session is isolated by Joyfulnest user and family and clears on logo
   assert.ok(html.includes("localStorage.removeItem(STORAGE_KEYS.token)"));
   assert.ok(html.includes("localStorage.removeItem(STORAGE_KEYS.wsId)"));
   assert.ok(html.includes("JOYNEST_LOGOUT"));
+  assert.ok(html.includes("window.addEventListener('storage'"));
+  assert.ok(html.includes("event.key === 'sayin_joyfulnest_context'"));
 });
 
 test("embedded mode does not restore the standalone token before the parent handshake", () => {
