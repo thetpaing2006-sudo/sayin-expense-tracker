@@ -168,7 +168,8 @@ html.joyfulnest-embed .joyfulnest-embed-auth-copy {
 html.joyfulnest-embed .joyfulnest-embed-auth-copy,
 html.joyfulnest-embed .joyfulnest-embed-auth-heading { display: block; }
 html.joyfulnest-embed .auth-wrap h2:not(.joyfulnest-embed-auth-heading),
-html.joyfulnest-embed .auth-wrap > .card > p { display: none; }
+html.joyfulnest-embed .auth-wrap > .card > p:not(.joyfulnest-embed-auth-copy) { display: none; }
+html.joyfulnest-embed .auth-wrap > .card > .joyfulnest-embed-auth-copy { display: block !important; }
 html.joyfulnest-embed #appSection { overflow: visible !important; }
 html.joyfulnest-embed .main-content { min-width: 0; }
 html.joyfulnest-embed .tab-panel { color: var(--text); }
